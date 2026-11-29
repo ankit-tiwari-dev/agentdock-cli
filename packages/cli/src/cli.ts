@@ -9,6 +9,7 @@ import { handleCoachCommand } from "./commands/coach-cmd.ts";
 import { handleBacktraceCommand } from "./commands/backtrace-cmd.ts";
 import { handleCommitCommand } from "./commands/commit-cmd.ts";
 import { handlePauseCommand, handlePoliciesCommand, handleResumeCommand } from "./commands/policies-cmd.ts";
+import { handleCheckDesignCommand } from "./commands/check-design-cmd.ts";
 import { failed, ok, type CommandResult } from "./commands/result.ts";
 import {
   handleCapabilitiesCommand,
@@ -46,6 +47,8 @@ POLICY COMMANDS:
   policies set <id> <param> <json>    Change a rule parameter      [--local|--user]
   policies test --command "<cmd>" [--expect deny|ask|instruct|allow]
                                       Dry-run a tool call; exits 1 if --expect fails
+  check-design [--base origin/main]   Check the branch against the design rules in .ctrlplane/policies.json
+                                      at the base; exits 1 on a broken rule, 2 if it cannot check
 
 SUPERVISOR PROVIDER COMMANDS (run these in your own terminal):
   supervisor use <codex|claude|openai-compatible> [model] [--base-url <url>]
@@ -113,6 +116,8 @@ export const COMMANDS: Readonly<Record<string, (args: string[]) => CommandResult
     return ok(handleInit({ agent }).message);
   },
   policies: (args) => handlePoliciesCommand(args[0], args.slice(1)),
+  // Exits 1 on a broken design rule and 2 when it cannot check, so CI fails closed.
+  "check-design": (args) => handleCheckDesignCommand(args),
   supervisor: (args) => handleSupervisorCommand(args[0], args.slice(1)),
   pause: (args) => handlePauseCommand(args),
   resume: () => handleResumeCommand(),

@@ -29,6 +29,7 @@ Package layout, state paths and the full request flow: [`docs/ARCHITECTURE.md`](
 
 - **Guards destructive and risky commands.** It blocks recursive deletes, force pushes, hard resets and reads of credential files (`.env`, `*.pem`, `~/.ssh`), and offers 25 more rules you can switch on, off or to observe-only.
 - **Stops agents switching supervision off.** Edits to the agent's own hook settings, and commands that stop, pause, weaken or uninstall AgentDock or kill its daemon, are denied. Killing every Node process asks you first.
+- **Guards your design decisions.** A repo writes the decisions it has made as design rules, such as "the backend imports no npm package". A write that breaks one is stopped while the agent works, and `ctrlplane check-design` fails a branch that breaks one in CI. See [Design rules](#design-rules).
 - **Protects tests.** Changes that delete or weaken existing test assertions are blocked.
 - **Breaks loops.** When the same command fails the same way three times in a row, the next call needs human approval.
 - **Carries context between sessions.** It records what you asked for, summarises each session, and keeps handoff notes and project memory. A new session then starts with a short context pack.
@@ -80,6 +81,7 @@ Then unpack it and run the `node packages/cli/src/bin.ts` commands above inside 
 ```bash
 ctrlplane policies list                        # every rule and its mode
 ctrlplane policies test --command "git push --force" --expect deny
+ctrlplane check-design --base origin/main      # does this branch keep the design rules?
 ctrlplane pause 30m                            # always-on rules still apply
 ctrlplane context                              # what a new session will be told
 ctrlplane handoff --note "auth done, refresh tokens next"
@@ -93,6 +95,54 @@ ctrlplane cost claude-sonnet-4-5 15000 2500
 ```
 
 Run `ctrlplane help` for the full list. Until the CLI is installed globally, use `node packages/cli/src/bin.ts` in place of `ctrlplane`.
+
+### Design rules
+
+Put the decisions an agent must not bend in the committed `.ctrlplane/policies.json`. Each rule names the decision it protects:
+
+```json
+{
+  "version": 1,
+  "designRules": [
+    {
+      "id": "no-npm-in-backend",
+      "decision": "D-15",
+      "kind": "forbid-import",
+      "files": ["backend/**"],
+      "allow": ["node:*", "./*", "../*"],
+      "message": "the backend imports no npm package"
+    },
+    {
+      "id": "five-pages",
+      "decision": "D-7",
+      "kind": "protect-path",
+      "files": ["frontend/src/pages/**"],
+      "message": "the dashboard has five pages"
+    }
+  ]
+}
+```
+
+| Kind             | Broken by                                                                                  | Default action |
+| ---------------- | ------------------------------------------------------------------------------------------ | -------------- |
+| `protect-path`   | Any change to a file in `files`                                                            | ask            |
+| `forbid-import`  | New code in `files` importing a module not in `allow` (an entry ending in `*` is a prefix) | deny           |
+| `forbid-pattern` | A new line in `files` matching the regular expression `pattern`                            | deny           |
+
+`action` can be set to `DENY` or `REQUIRE_MANUAL_APPROVAL`. A malformed rule is an error, never a rule that does nothing. Check one with `ctrlplane policies test --file backend/a.ts --tool Write --content 'import x from "lodash";' --expect deny`.
+
+In CI, run the same rules over the branch:
+
+```yaml
+- uses: actions/checkout@<sha> # with fetch-depth: 0, so the base is there
+- run: npx ctrlplane check-design --base "origin/$BASE"
+  env:
+    BASE: ${{ github.base_ref }} # through env, never pasted into the script
+```
+
+It reads the rules from the base, so a branch cannot drop the rule it breaks, and it checks committed, uncommitted and new files. It exits 0 when every rule holds, 1 when one is broken (with the decision, file and line), and 2 when it cannot check, so the job fails closed. It warns about a decision `docs/DECISIONS.md` has no entry for.
+
+The hook checks only Edit and Write calls; a file written by a shell command is caught by `check-design`.
 
 ### Supervisor providers
 
