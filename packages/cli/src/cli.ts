@@ -17,7 +17,6 @@ import {
   handleHandoffCommand,
   handleMemoryCommand,
 } from "./commands/context-cmd.ts";
-import { handleSupervisorCommand } from "./commands/supervisor-cmd.ts";
 import { calculateTurnCost } from "../../core/src/token-pricing.ts";
 
 function print(res: CommandResult): number {
@@ -49,15 +48,6 @@ POLICY COMMANDS:
                                       Dry-run a tool call; exits 1 if --expect fails
   check-design [--base origin/main]   Check the branch against the design rules in .ctrlplane/policies.json
                                       at the base; exits 1 on a broken rule, 2 if it cannot check
-
-SUPERVISOR PROVIDER COMMANDS (run these in your own terminal):
-  supervisor use <codex|claude|openai-compatible> [model] [--base-url <url>]
-                                      Pick the model that plans and explains changes in the dashboard
-  supervisor set-key <claude|openai-compatible> [--stdin]
-                                      Save an API key in the OS keychain (hidden prompt, never an argument)
-  supervisor remove-key <claude|openai-compatible>
-                                      Delete a saved key
-  supervisor status [--check]         Provider, model and saved keys; --check tests the key with one free call
 
 CONTEXT COMMANDS:
   context [--source compact]          Show the context pack a new session receives
@@ -118,7 +108,6 @@ export const COMMANDS: Readonly<Record<string, (args: string[]) => CommandResult
   policies: (args) => handlePoliciesCommand(args[0], args.slice(1)),
   // Exits 1 on a broken design rule and 2 when it cannot check, so CI fails closed.
   "check-design": (args) => handleCheckDesignCommand(args),
-  supervisor: (args) => handleSupervisorCommand(args[0], args.slice(1)),
   pause: (args) => handlePauseCommand(args),
   resume: () => handleResumeCommand(),
   context: (args) => handleContextCommand(args),

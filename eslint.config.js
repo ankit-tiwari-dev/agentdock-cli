@@ -22,8 +22,7 @@ export default tseslint.config(
   {
     // One owner for shared values: a second hand-written copy drifts (ISSUE.md I-34, I-59; CLAUDE.md rule table).
     files: ["packages/*/src/**/*.ts"],
-    // supervisor-config.ts is copied verbatim into AgentDock, so it may not import paths.ts (see the block below).
-    ignores: ["packages/core/src/paths.ts", "packages/cli/src/supervisor-config.ts"],
+    ignores: ["packages/core/src/paths.ts"],
     rules: {
       "no-restricted-syntax": [
         "error",
@@ -55,12 +54,7 @@ export default tseslint.config(
   {
     // AgentDock copies these files verbatim (its scripts/cli-copies.ts checks the copies match), so they may
     // import only node: built-ins; an import of another package would not resolve in the copy.
-    files: [
-      "packages/storage/src/redactor.ts",
-      "packages/cli/src/keychain.ts",
-      "packages/cli/src/supervisor-config.ts",
-      "packages/core/src/token-pricing.ts",
-    ],
+    files: ["packages/storage/src/redactor.ts", "packages/core/src/token-pricing.ts"],
     rules: {
       "no-restricted-imports": [
         "error",
