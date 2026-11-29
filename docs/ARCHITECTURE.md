@@ -53,4 +53,4 @@ Dependencies only point downwards. `core` depends on nothing, and `cli` sits on 
 | `<project>/.ctrlplane/daemon.lock`                          | PID and IPC address of the running daemon              |
 | `$CTRLPLANE_HOME/policies.json` (default `~/.ctrlplane`)    | The developer's own rule settings for every project    |
 
-Design rationale: `docs/DECISIONS.md`. Known traps: `docs/PITFALLS.md`.
+The whole system with diagrams: `docs/SYSTEM-ARCHITECTURE.md`. Design rationale: `docs/DECISIONS.md`. Known traps: `docs/PITFALLS.md`.
