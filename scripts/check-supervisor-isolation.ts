@@ -21,9 +21,10 @@ try {
   mkdirSync(join(dir, ".claude"));
   writeFileSync(join(dir, "a.txt"), "isolation-check\n");
   const hook = join(dir, "hook.js");
+  // A fixed script: the event and the log path come in as arguments, so no value is ever built into code.
   writeFileSync(
     hook,
-    `process.stdin.resume(); process.stdin.on("end", () => require("fs").appendFileSync(${JSON.stringify(markers)}, process.argv[2] + "\\n"));`,
+    'process.stdin.resume(); process.stdin.on("end", () => require("fs").appendFileSync(process.argv[3], process.argv[2] + "\\n"));',
   );
   const hooks = Object.fromEntries(
     EVENTS.map((e) => [
@@ -31,7 +32,7 @@ try {
       [
         {
           ...(e.endsWith("ToolUse") ? { matcher: "*" } : {}),
-          hooks: [{ type: "command", command: `node "${hook}" ${e}`, timeout: 10 }],
+          hooks: [{ type: "command", command: `node "${hook}" ${e} "${markers}"`, timeout: 10 }],
         },
       ],
     ]),
