@@ -4,7 +4,14 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { findFloorViolations, ignoreMatcher, main, readExceptions } from "../floor-guard.ts";
+import {
+  exceptionRowProblem,
+  findFloorViolations,
+  ignoreMatcher,
+  main,
+  readExceptions,
+  signOff,
+} from "../floor-guard.ts";
 
 const GUARD = join(import.meta.dirname, "..", "floor-guard.ts");
 
@@ -248,6 +255,97 @@ test("the command exits 0 clean, 1 on a violation in an untracked file, and 2 wi
     unlinkSync(join(dir, ".constraintsignore"));
 
     assert.equal(runGuard(dir, "--base", "no-such-ref").status, 2);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const TODAY = new Date("2026-12-01T00:00:00Z");
+const ROW =
+  "| E9  | test-deleted | `packages/x/tests/old.test.ts` | The feature these tests covered is removed (issue #1). | @dev | 2027-02-28 |";
+
+test("exceptionRowProblem accepts a complete row and names what an incomplete one lacks", () => {
+  assert.equal(exceptionRowProblem(ROW, TODAY), null);
+  const cases: [string, RegExp][] = [
+    ["| E9 | test-deleted | `a.ts` | Removed with its feature (issue #1). | @dev |", /six cells/],
+    ["| E9 | test-deleted | a.ts | Removed with its feature (issue #1). | @dev | 2027-02-28 |", /backticked path/],
+    ["| E9 | test-deleted | `a.ts` | gone | @dev | 2027-02-28 |", /reason/],
+    ["| E9 | test-deleted | `a.ts` | Removed with its feature (issue #1). | dev | 2027-02-28 |", /owner/],
+    ["| E9 | test-deleted | `a.ts` | Removed with its feature (issue #1). | @dev | 2026-11-30 |", /in the future/],
+    ["| E9 | test-deleted | `a.ts` | Removed with its feature (issue #1). | @dev | 2028-06-01 |", /within a year/],
+    ["| E9 | test-deleted | `a.ts` | Removed with its feature (issue #1). | @dev | soon |", /expiry/],
+  ];
+  for (const [row, problem] of cases) assert.match(exceptionRowProblem(row, TODAY) ?? "", problem, row);
+});
+
+test("regression: the label signs off only complete new exception rows; every other floor finding still fails", () => {
+  const findings = findFloorViolations(
+    [
+      fileDiff("CONSTRAINTS.md", [ROW, "| E8 | test-deleted | `b.ts` | x | @dev | 2027-02-28 |"]),
+      fileDiff("packages/core/tests/a.test.ts", ["test.skip('x', () => {});"], ["assert.equal(1, 1);"]),
+    ].join("\n"),
+  );
+  assert.deepEqual(findings.map((f) => f.rule).sort(), [
+    "assertion-removed",
+    "new-exception",
+    "new-exception",
+    "test-made-easier",
+  ]);
+
+  const without = signOff(findings, false, TODAY);
+  assert.equal(without.kept.length, 4, "without the label nothing is signed off");
+  assert.deepEqual(without.signedOff, []);
+
+  const withLabel = signOff(findings, true, TODAY);
+  assert.deepEqual(withLabel.signedOff, ["E9"]);
+  assert.deepEqual(withLabel.kept.map((f) => f.rule).sort(), [
+    "assertion-removed",
+    "new-exception",
+    "test-made-easier",
+  ]);
+  assert.match(withLabel.kept.find((f) => f.rule === "new-exception")?.text ?? "", /cannot be signed off: .*reason/);
+});
+
+test("main signs off a complete new exception only when CONSTRAINTS_EXCEPTION_APPROVED=1", () => {
+  const dir = mkdtempSync(join(tmpdir(), "floor-signoff-"));
+  const git = (...a: string[]) => execFileSync("git", a, { cwd: dir, stdio: "ignore" });
+  try {
+    git("init", "-q", "-b", "main");
+    git("config", "user.email", "t@example.invalid");
+    git("config", "user.name", "t");
+    git("config", "core.autocrlf", "false");
+    const table = (rows: string[]) =>
+      [
+        "# Constraints",
+        "",
+        "## Exceptions",
+        "",
+        "| ID | Rule | Path | Reason | Owner | Expires |",
+        "| --- | --- | --- | --- | --- | --- |",
+        ...rows,
+        "",
+      ].join("\n");
+    writeFileSync(join(dir, "CONSTRAINTS.md"), table([]));
+    git("add", ".");
+    git("commit", "-q", "-m", "base");
+    const future = new Date(Date.now() + 90 * 86_400_000).toISOString().slice(0, 10);
+    writeFileSync(
+      join(dir, "CONSTRAINTS.md"),
+      table([`| E1 | test-deleted | \`a.test.ts\` | The feature these tests covered is removed. | @dev | ${future} |`]),
+    );
+    const run = (env: Record<string, string>) =>
+      spawnSync(process.execPath, [GUARD, "--base", "main"], {
+        cwd: dir,
+        encoding: "utf8",
+        env: { ...process.env, ...env },
+      });
+    const plain = run({ CONSTRAINTS_EXCEPTION_APPROVED: "" });
+    assert.equal(plain.status, 1, plain.stdout + plain.stderr);
+    assert.match(plain.stderr, /\[new-exception\]/);
+    const approved = run({ CONSTRAINTS_EXCEPTION_APPROVED: "1" });
+    assert.equal(approved.status, 0, approved.stdout + approved.stderr);
+    assert.match(approved.stdout, /E1 signed off by the exception-approved label/);
+    assert.equal(run({ CONSTRAINTS_EXCEPTION_APPROVED: "true" }).status, 1, "only the exact value 1 counts");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

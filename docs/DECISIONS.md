@@ -318,3 +318,18 @@ One entry per decision: what we chose, why, and what we gave up. Append new entr
   - Hook loading in `claude -p` is not a documented contract. `npm run check:supervisor-isolation` re-proves it against the installed `claude`; it needs a login, so it runs by hand, not in CI.
   - Only Claude Code is supported as the harness; other harnesses keep Layer 1 alone.
   - A Supervisor can be wrong or misled by text an agent wrote into the code it is shown. It can only loosen a delegable ask, and every verdict is logged.
+
+## D-26 · A new CONSTRAINTS.md exception passes CI only with the developer's `exception-approved` label
+
+- **Decision:**
+  - `check:floor` still fails on every new exception row by default, locally and in CI.
+  - In CI, the CONSTRAINTS job sets `CONSTRAINTS_EXCEPTION_APPROVED=1` only when the pull request carries the `exception-approved` label. The workflow re-runs on `labeled` and `unlabeled`.
+  - With that flag, `signOff()` in `scripts/floor-guard.ts` lets a new row pass when `exceptionRowProblem()` finds it complete: ID, rule, backticked path, a reason of at least 20 characters, an `@owner`, and an expiry in the future and at most a year away. Every other floor finding still fails.
+  - Agents cannot add the label: `RULE-BLOCK-SELF-SIGNOFF` (always on) denies a `gh` command that adds it.
+- **Why:**
+  - The `main` ruleset requires the CONSTRAINTS check and has no bypass list. A pull request that rightly deletes tests (with its removed feature) needs an exception row, and that row failed the required check with no way through.
+  - A bypass on the ruleset would skip every required check at once. The label skips one finding, for rows a person read, and leaves the rest of the bar in place.
+- **Cost:**
+  - The label stays on through later pushes; a row added after the sign-off rides on it until the label is removed.
+  - A pull request's CI runs its own workflow and guard, so a change to either can fake the sign-off. This is a signal for honest changes, not a boundary (D-19).
+  - Each label change re-runs the whole CI workflow.

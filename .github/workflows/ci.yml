@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+    # labeled/unlabeled re-run the checks when the developer adds or removes the exception-approved sign-off.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   workflow_call:
 
 permissions:
@@ -76,6 +78,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check:floor
+        env:
+          # Only the developer's exception-approved label lets a complete new CONSTRAINTS.md exception row pass.
+          CONSTRAINTS_EXCEPTION_APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'exception-approved') && '1' || '' }}
       - run: npm run check:coverage
       - run: npm run check:arch
       - run: npm run check:hook-latency

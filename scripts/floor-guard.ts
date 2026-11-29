@@ -9,7 +9,14 @@ export interface Finding {
   rule: string;
   file: string;
   text: string;
+  /** The whole added line, for a new exception row, so its sign-off can check every cell. */
+  line?: string;
 }
+
+/** Set to exactly "1" by CI only when the pull request carries the developer's `exception-approved` label. */
+export const SIGN_OFF_ENV = "CONSTRAINTS_EXCEPTION_APPROVED";
+
+const DAY_MS = 86_400_000;
 
 interface Line {
   file: string;
@@ -176,7 +183,7 @@ export function findFloorViolations(diff: string, ignored: (file: string) => boo
       flag("ignore-grown", file, text);
     if (CONSTRAINTS_FILE.test(file) && EXCEPTION_ROW.test(text.trim())) {
       const replaces = removed.some((r) => r.file === file && ruleKey(r.text) === ruleKey(text));
-      if (!replaces) flag("new-exception", file, text);
+      if (!replaces) findings.push({ rule: "new-exception", file, text: text.trim().slice(0, 120), line: text.trim() });
     }
   }
 
@@ -269,6 +276,53 @@ export function readExceptions(constraints: string, today: Date = new Date()): F
   return out;
 }
 
+/**
+ * Why a new exception row cannot be signed off, or null when it is complete: an ID, a rule, at least one backticked
+ * path, a reason a reviewer can judge, an @owner, and an expiry in the future and at most a year away.
+ */
+export function exceptionRowProblem(row: string, today: Date = new Date()): string | null {
+  const cells = row
+    .trim()
+    .split("|")
+    .slice(1, -1)
+    .map((c) => c.trim());
+  if (cells.length !== 6) return "the row needs six cells: ID, Rule, Path, Reason, Owner, Expires";
+  const [id, rule, path, reason, owner, expires] = cells;
+  if (!/^[WE]\d+$/.test(id)) return "the ID must be E<n> or W<n>";
+  if (!rule) return "the rule is empty";
+  if (!/`[^`]+`/.test(path)) return "it needs at least one backticked path";
+  if (reason.length < 20) return "the reason is too short to judge";
+  if (!/^@[A-Za-z0-9][A-Za-z0-9-]*$/.test(owner)) return "the owner must be an @handle";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(expires) || Number.isNaN(Date.parse(expires))) return "the expiry must be a date";
+  const day = today.toISOString().slice(0, 10);
+  if (expires <= day) return "the expiry must be in the future";
+  if (Date.parse(expires) - Date.parse(day) > 366 * DAY_MS) return "the expiry must be within a year";
+  return null;
+}
+
+/**
+ * The developer's label signs off new exception rows that are complete, and nothing else: a deleted test, a removed
+ * assertion or a weakened rule still fails with the label, unless an exception row already covers it.
+ */
+export function signOff(
+  findings: readonly Finding[],
+  approved: boolean,
+  today: Date = new Date(),
+): { kept: Finding[]; signedOff: string[] } {
+  const kept: Finding[] = [];
+  const signedOff: string[] = [];
+  for (const f of findings) {
+    if (!approved || f.rule !== "new-exception" || !f.line) {
+      kept.push(f);
+      continue;
+    }
+    const problem = exceptionRowProblem(f.line, today);
+    if (problem) kept.push({ ...f, text: `${f.text} (cannot be signed off: ${problem})` });
+    else signedOff.push(f.line.split("|")[1].trim());
+  }
+  return { kept, signedOff };
+}
+
 export function main(argv: string[]): number {
   const i = argv.indexOf("--base");
   const base = i > -1 ? argv[i + 1] : "origin/main";
@@ -287,13 +341,16 @@ export function main(argv: string[]): number {
     existsSync(".constraintsignore") ? readFileSync(".constraintsignore", "utf8").split(/\r?\n/) : [],
   );
   const exceptions = readExceptions(existsSync("CONSTRAINTS.md") ? readFileSync("CONSTRAINTS.md", "utf8") : "");
-  const findings: Finding[] = [];
+  const unexcepted: Finding[] = [];
   for (const f of findFloorViolations(diff, ignored)) {
     const excepted = exceptions.find((e) => e.rule === f.rule && e.matches(f.file));
     if (excepted)
       console.log(`floor-guard: [${f.rule}] ${f.file} excepted by ${excepted.id} until ${excepted.expires}`);
-    else findings.push(f);
+    else unexcepted.push(f);
   }
+  const { kept: findings, signedOff } = signOff(unexcepted, process.env[SIGN_OFF_ENV] === "1");
+  for (const id of signedOff)
+    console.log(`floor-guard: [new-exception] ${id} signed off by the exception-approved label`);
   if (findings.length === 0) {
     console.log("floor-guard: clean");
     return 0;
@@ -306,6 +363,10 @@ export function main(argv: string[]): number {
     );
   }
   console.error("\nEach is a move that lowers the bar. Fix the code, or record a tracked exception in CONSTRAINTS.md.");
+  if (findings.some((f) => f.rule === "new-exception"))
+    console.error(
+      "A complete new exception row passes once the developer adds the exception-approved label to the PR.",
+    );
   return 1;
 }
 

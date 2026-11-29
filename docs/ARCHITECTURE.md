@@ -56,4 +56,4 @@ Dependencies only point downwards. `core` depends on nothing, and `cli` sits on 
 | `$CTRLPLANE_HOME/supervisor.json`                           | Who supervises: harness, model, per-checkpoint models, delegable rules (no secret; D-25) |
 | `$CTRLPLANE_HOME/run/`                                      | One nonce file per running Supervisor call, removed when it ends                         |
 
-Design rationale: `docs/DECISIONS.md`. Known traps: `docs/PITFALLS.md`.
+The whole system with diagrams: `docs/SYSTEM-ARCHITECTURE.md`. Design rationale: `docs/DECISIONS.md`. Known traps: `docs/PITFALLS.md`.
