@@ -13,6 +13,7 @@ import {
   type PauseState,
 } from "../../core/src/index.ts";
 import { BUILTIN_RULES } from "./catalog.ts";
+import { parseDesignRules, type DesignRule } from "./design-rules.ts";
 
 export interface PolicyConfigFile {
   version?: number;
@@ -30,6 +31,8 @@ export interface PolicyConfigFile {
     aiSummaries?: boolean;
     maxChars?: number;
   };
+  /** Project decisions written as checks (`design-rules.ts`); every scope may add them, since they only tighten. */
+  designRules?: unknown;
   budget?: {
     /** Steer the agent once a session's estimated spend passes this many US dollars. */
     sessionUsd?: number;
@@ -42,6 +45,7 @@ export interface ResolvedPolicyConfig {
   loopBreaker: NonNullable<PolicyConfigFile["loopBreaker"]>;
   context: Required<NonNullable<PolicyConfigFile["context"]>>;
   budget: NonNullable<PolicyConfigFile["budget"]>;
+  designRules: DesignRule[];
   sources: string[];
 }
 
@@ -147,6 +151,7 @@ export function loadPolicyConfig(projectRoot: string): ResolvedPolicyConfig {
     loopBreaker: {},
     context: { aiSummaries: false, maxChars: 6000 },
     budget: {},
+    designRules: [],
     sources: [],
   };
 
@@ -175,6 +180,12 @@ export function loadPolicyConfig(projectRoot: string): ResolvedPolicyConfig {
     Object.assign(resolved.loopBreaker, file.loopBreaker ?? {});
     Object.assign(resolved.context, file.context ?? {});
     Object.assign(resolved.budget, file.budget ?? {});
+    for (const rule of parseDesignRules(file.designRules, path)) {
+      // A later scope must not quietly replace a rule an earlier one set.
+      if (resolved.designRules.some((r) => r.id === rule.id))
+        throw new Error(`${path}: design rule id '${rule.id}' is already set in another config file.`);
+      resolved.designRules.push(rule);
+    }
   }
   return resolved;
 }
