@@ -114,22 +114,41 @@ test("regression: an agent cannot choose or switch off its own Supervisor, but c
 
 const PROMPT = JSON.stringify({ hook_event_name: "UserPromptSubmit", prompt: "add a page", session_id: "s1" });
 
+/** Runs `fn` outside CI mode: in CI a hook with no daemon fails closed, which would hide what these tests check. */
+async function local<T>(fn: () => Promise<T>): Promise<T> {
+  const prev = { ci: process.env.CI, mode: process.env.CTRLPLANE_MODE };
+  delete process.env.CI;
+  delete process.env.CTRLPLANE_MODE;
+  try {
+    return await fn();
+  } finally {
+    if (prev.ci !== undefined) process.env.CI = prev.ci;
+    if (prev.mode !== undefined) process.env.CTRLPLANE_MODE = prev.mode;
+  }
+}
+
 test("the first prompt in Claude Code is held with setup instructions until a Supervisor is chosen", async () => {
-  const held = await runHook("UserPromptSubmit", PROMPT, {
-    agent: "claude",
-    timeoutMs: 300,
-    setupGate: () => "AgentDock Supervisor isn't set up yet.",
-  });
+  const held = await local(() =>
+    runHook("UserPromptSubmit", PROMPT, {
+      agent: "claude",
+      timeoutMs: 300,
+      setupGate: () => "AgentDock Supervisor isn't set up yet.",
+    }),
+  );
   assert.equal(held.exitCode, 0);
   assert.deepEqual(JSON.parse(held.stdout ?? "{}"), {
     decision: "block",
     reason: "[ctrlplane] AgentDock Supervisor isn't set up yet.",
   });
 
-  const passed = await runHook("UserPromptSubmit", PROMPT, { agent: "claude", timeoutMs: 300, setupGate: () => null });
+  const passed = await local(() =>
+    runHook("UserPromptSubmit", PROMPT, { agent: "claude", timeoutMs: 300, setupGate: () => null }),
+  );
   assert.equal(passed.stdout?.includes('"block"') ?? false, false);
 
-  const codex = await runHook("UserPromptSubmit", PROMPT, { agent: "codex", timeoutMs: 300, setupGate: () => "held" });
+  const codex = await local(() =>
+    runHook("UserPromptSubmit", PROMPT, { agent: "codex", timeoutMs: 300, setupGate: () => "held" }),
+  );
   assert.equal(
     codex.stdout?.includes('"block"') ?? false,
     false,
@@ -145,18 +164,18 @@ test("regression: inside a Supervisor call (live nonce) every tool call is denie
   try {
     const nonce = createNonce(60_000, dir);
     process.env[SUPERVISOR_CALL_ENV] = nonce.token;
-    const nested = await runHook("PreToolUse", call, { timeoutMs: 300 });
+    const nested = await local(() => runHook("PreToolUse", call, { timeoutMs: 300 }));
     assert.equal(nested.exitCode, 2);
     assert.match(nested.stderr ?? "", /Inside a Supervisor call no tool may run/);
-    assert.deepEqual(await runHook("Stop", "{}", { timeoutMs: 300 }), { exitCode: 0 });
+    assert.deepEqual(await local(() => runHook("Stop", "{}", { timeoutMs: 300 })), { exitCode: 0 });
 
     nonce.release();
-    const normal = await runHook("PreToolUse", call, { timeoutMs: 300 });
+    const normal = await local(() => runHook("PreToolUse", call, { timeoutMs: 300 }));
     assert.equal(normal.exitCode, 0, "a stale or forged variable gets normal supervision, which allows ls");
-    const destructive = await runHook(
-      "PreToolUse",
-      JSON.stringify({ tool_name: "Bash", tool_input: { command: "rm -rf /" } }),
-      { timeoutMs: 300 },
+    const destructive = await local(() =>
+      runHook("PreToolUse", JSON.stringify({ tool_name: "Bash", tool_input: { command: "rm -rf /" } }), {
+        timeoutMs: 300,
+      }),
     );
     assert.equal(destructive.exitCode, 2, "and still denies a destructive command");
   } finally {
