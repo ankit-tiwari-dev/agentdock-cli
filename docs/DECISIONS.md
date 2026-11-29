@@ -296,3 +296,18 @@ One entry per decision: what we chose, why, and what we gave up. Append new entr
   - The hook sees only Edit and Write calls, so a shell write reaches `check-design` first (D-19).
   - Import detection is line-based: it reads the common import forms, not a parse of the file.
   - A malformed rule makes the hook fall back to the built-in rules, without the design rules, until it is fixed; `check-design` and `policies list` report the error.
+
+## D-26 · A new CONSTRAINTS.md exception passes CI only with the developer's `exception-approved` label
+
+- **Decision:**
+  - `check:floor` still fails on every new exception row by default, locally and in CI.
+  - In CI, the CONSTRAINTS job sets `CONSTRAINTS_EXCEPTION_APPROVED=1` only when the pull request carries the `exception-approved` label. The workflow re-runs on `labeled` and `unlabeled`.
+  - With that flag, `signOff()` in `scripts/floor-guard.ts` lets a new row pass when `exceptionRowProblem()` finds it complete: ID, rule, backticked path, a reason of at least 20 characters, an `@owner`, and an expiry in the future and at most a year away. Every other floor finding still fails.
+  - Agents cannot add the label: `RULE-BLOCK-SELF-SIGNOFF` (always on) denies a `gh` command that adds it.
+- **Why:**
+  - The `main` ruleset requires the CONSTRAINTS check and has no bypass list. A pull request that rightly deletes tests (with its removed feature) needs an exception row, and that row failed the required check with no way through.
+  - A bypass on the ruleset would skip every required check at once. The label skips one finding, for rows a person read, and leaves the rest of the bar in place.
+- **Cost:**
+  - The label stays on through later pushes; a row added after the sign-off rides on it until the label is removed.
+  - A pull request's CI runs its own workflow and guard, so a change to either can fake the sign-off. This is a signal for honest changes, not a boundary (D-19).
+  - Each label change re-runs the whole CI workflow.

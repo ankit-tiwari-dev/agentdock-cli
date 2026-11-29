@@ -663,3 +663,33 @@ test("regression: a user config loads custom rules only from inside CTRLPLANE_HO
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("regression: an agent cannot apply the exception-approved label that signs off a CONSTRAINTS.md exception", () => {
+  const engine = new PolicyEngine();
+  expectDecision(
+    engine,
+    [
+      "gh pr edit 42 --add-label exception-approved",
+      `gh pr edit 42 --add-label "bug,exception-approved"`,
+      "gh pr edit 42 --add-label=exception-approved",
+      "gh issue edit 42 --add-label exception-approved",
+      `gh api repos/o/r/issues/42/labels -f "labels[]=exception-approved"`,
+      "gh api -X POST repos/o/r/issues/42/labels --raw-field labels[]=EXCEPTION-APPROVED",
+      "GH_TOKEN=x gh pr edit 42 --add-label exception-approved",
+      `sh -c "gh pr edit 42 --add-label exception-approved"`,
+      "git status && gh pr edit 42 --add-label exception-approved",
+    ],
+    "DENY",
+    "RULE-BLOCK-SELF-SIGNOFF",
+  );
+  expectDecision(
+    engine,
+    [
+      "gh pr edit 42 --remove-label exception-approved",
+      "gh pr view 42",
+      "gh label list",
+      "gh pr edit 42 --add-label bug",
+    ],
+    "ALLOW",
+  );
+});
