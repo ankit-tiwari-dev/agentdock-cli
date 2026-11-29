@@ -27,8 +27,6 @@ export interface PolicyConfigFile {
     maxToolCallsPerPrompt?: number;
   };
   context?: {
-    /** Use the local `claude` CLI to write session summaries. Off unless set. */
-    aiSummaries?: boolean;
     maxChars?: number;
   };
   /** Project decisions written as checks (`design-rules.ts`); every scope may add them, since they only tighten. */
@@ -149,7 +147,7 @@ export function loadPolicyConfig(projectRoot: string): ResolvedPolicyConfig {
   const resolved: ResolvedPolicyConfig = {
     overrides: {},
     loopBreaker: {},
-    context: { aiSummaries: false, maxChars: 6000 },
+    context: { maxChars: 6000 },
     budget: {},
     designRules: [],
     sources: [],
@@ -178,7 +176,11 @@ export function loadPolicyConfig(projectRoot: string): ResolvedPolicyConfig {
     if (file.customRulesFile && scope === "user")
       resolved.customRulesFile = userCustomRulesFile(path, file.customRulesFile);
     Object.assign(resolved.loopBreaker, file.loopBreaker ?? {});
-    Object.assign(resolved.context, file.context ?? {});
+    const { aiSummaries, ...context } = (file.context ?? {}) as PolicyConfigFile["context"] & { aiSummaries?: unknown };
+    // Model-written summaries are gone (D-22); an old config that asks for them must not break supervision.
+    if (aiSummaries !== undefined)
+      warnOnce(`${path}: context.aiSummaries is ignored; session summaries come only from the audit trail.`);
+    Object.assign(resolved.context, context);
     Object.assign(resolved.budget, file.budget ?? {});
     for (const rule of parseDesignRules(file.designRules, path)) {
       // A later scope must not quietly replace a rule an earlier one set.
@@ -237,7 +239,6 @@ export const DEFAULT_PROJECT_CONFIG: PolicyConfigFile = {
     "RULE-GIT-PROTECTED-BRANCH-PUSH": { params: { protectedBranches: ["main", "master"] } },
   },
   loopBreaker: { identicalCallsToInstruct: 3, identicalCallsToAsk: 5, maxToolCallsPerPrompt: 200 },
-  context: { aiSummaries: false },
 };
 
 // ---------------------------------------------------------------------------

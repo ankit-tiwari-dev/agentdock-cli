@@ -1,5 +1,3 @@
-import { execFile } from "node:child_process";
-import { tmpdir } from "node:os";
 import { canonicalizeToolInput, type AuditEvent } from "../../core/src/index.ts";
 import { toProjectPath } from "../../policy-engine/src/glob.ts";
 import { cleanPrompt, inertLine } from "./intent.ts";
@@ -146,51 +144,4 @@ export function renderDigest(d: SessionDigest): string {
       lines.push(`- ${i.decision}${i.count > 1 ? ` ×${i.count}` : ""}: ${i.reason}`);
   }
   return lines.join("\n");
-}
-
-// ---------------------------------------------------------------------------
-// Optional model-written summary through the developer's local `claude` CLI.
-
-export type SummaryRunner = (input: string, systemPrompt: string, timeoutMs: number) => Promise<string>;
-
-const SYSTEM_PROMPT =
-  "You summarise a coding-agent session for the next session. Reply with at most 10 short bullet lines: goal, what was done, what is unfinished, what to watch out for. No preamble, no closing remarks.";
-
-/**
- * Runs `claude -p` with no tools, no MCP servers and no settings (so no hooks fire), from the temp
- * directory so no project instructions load. The digest goes in on stdin.
- */
-export const claudeCliRunner: SummaryRunner = (input, systemPrompt, timeoutMs) =>
-  new Promise((resolve, reject) => {
-    const child = execFile(
-      process.env.CTRLPLANE_CLAUDE_BIN ?? "claude",
-      ["-p", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--system-prompt", systemPrompt],
-      {
-        cwd: tmpdir(),
-        timeout: timeoutMs,
-        maxBuffer: 1024 * 1024,
-        windowsHide: true,
-        env: { ...process.env, CTRLPLANE_NESTED: "1" },
-      },
-      (err, stdout) => (err ? reject(err) : resolve(String(stdout))),
-    );
-    child.stdin?.end(input);
-  });
-
-const PREAMBLE = /^(?:here(?:'s| is)|sure|certainly|okay|ok)\b[^\n]*:\s*\n/i;
-
-/** Model summary of a digest, or null when disabled, failed, timed out or returned something unusable. */
-export async function aiSummarize(
-  digestText: string,
-  run: SummaryRunner = claudeCliRunner,
-  timeoutMs = 60_000,
-): Promise<string | null> {
-  try {
-    let out = (await run(digestText, SYSTEM_PROMPT, timeoutMs)).trim();
-    out = out.replace(PREAMBLE, "").trim();
-    if (!out || out.length > 4000 || /^error\b/i.test(out)) return null;
-    return out;
-  } catch {
-    return null;
-  }
 }

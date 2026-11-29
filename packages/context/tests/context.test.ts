@@ -10,7 +10,6 @@ import { PolicyEngine } from "../../policy-engine/src/index.ts";
 import { runHook } from "../../cli/src/commands/hook-cmd.ts";
 import {
   ContextRecorder,
-  aiSummarize,
   buildContextPack,
   cleanPrompt,
   contextForHook,
@@ -117,31 +116,11 @@ test("digest counts tool calls once, lists changed files relative to the project
   }
 });
 
-test("aiSummarize strips a preamble and falls back to null on failure, empty or error output", async () => {
-  assert.equal(await aiSummarize("d", async () => "Here is a summary:\n- did X"), "- did X");
-  assert.equal(await aiSummarize("d", async () => "   "), null);
-  assert.equal(await aiSummarize("d", async () => "Error: not logged in"), null);
-  assert.equal(
-    await aiSummarize("d", async () => {
-      throw new Error("ENOENT");
-    }),
-    null,
-  );
-});
-
-test("recorder: intents are cleaned, Stop keeps one rolling summary per session, AI summary replaces it only when enabled", async () => {
+test("recorder: intents are cleaned, and Stop, PreCompact and SessionEnd keep one summary from the audit trail", () => {
   const dir = tempProject();
   const storage = new StorageEngine(auditDbPath(dir));
   try {
-    let calls = 0;
-    const recorder = new ContextRecorder(storage, dir, {
-      aiSummaries: true,
-      summaryRunner: async () => {
-        calls++;
-        return "- model summary";
-      },
-      home: dir,
-    });
+    const recorder = new ContextRecorder(storage, dir, { home: dir });
     recorder.record(payload("UserPromptSubmit", { prompt: "<system-reminder>x</system-reminder>Refactor auth" }), "s1");
     recorder.record(payload("UserPromptSubmit", { prompt: "<system-reminder>only</system-reminder>" }), "s1");
     assert.deepEqual(
@@ -153,27 +132,14 @@ test("recorder: intents are cleaned, Stop keeps one rolling summary per session,
     recorder.record(payload("Stop"), "s1");
     recorder.record(payload("Stop"), "s1");
     assert.equal(storage.listContextEntries("summary", { sessionId: "s1" }).length, 1);
-    assert.equal(calls, 0, "Stop never calls the model");
 
     recorder.record(payload("PreCompact"), "s1");
-    await recorder.drain();
-    assert.equal(calls, 1);
     const compact = storage.listContextEntries("compact", { sessionId: "s1" });
     assert.equal(compact.length, 1);
-    assert.equal(compact[0].body, "- model summary");
+    assert.match(compact[0].body, /npm test/, "the summary is the audit-trail digest");
 
-    const offline = new ContextRecorder(storage, dir, {
-      aiSummaries: true,
-      allowAsync: false,
-      summaryRunner: async () => {
-        calls++;
-        return "x";
-      },
-      home: dir,
-    });
-    offline.record(payload("SessionEnd"), "s1");
-    await offline.drain();
-    assert.equal(calls, 1, "the hook process never starts the model");
+    recorder.record(payload("SessionEnd"), "s1");
+    assert.equal(storage.listContextEntries("summary", { sessionId: "s1" }).length, 1);
   } finally {
     storage.close();
     rmSync(dir, { recursive: true, force: true });
@@ -363,7 +329,8 @@ test("hook without a daemon: SessionStart returns the pack as additionalContext 
   }
 });
 
-test("the summariser's nested claude process is never supervised or recorded", async () => {
+test("regression: a process with CTRLPLANE_NESTED=1 in its environment is supervised like any other", async () => {
+  // The variable once made the hook return at once, so anything that set it ran unsupervised (D-22).
   process.env.CTRLPLANE_NESTED = "1";
   try {
     const out = await runHook(
@@ -371,7 +338,7 @@ test("the summariser's nested claude process is never supervised or recorded", a
       JSON.stringify({ tool_name: "Bash", tool_input: { command: "rm -rf /" } }),
       { timeoutMs: 300 },
     );
-    assert.deepEqual(out, { exitCode: 0 });
+    assert.equal(out.exitCode, 2, "the recursive delete is denied");
   } finally {
     delete process.env.CTRLPLANE_NESTED;
   }

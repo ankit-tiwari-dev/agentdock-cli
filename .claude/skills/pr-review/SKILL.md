@@ -33,7 +33,7 @@ Size the review: docs or config only gets a short pass. Anything on the hook pat
 
 ## 3. Check
 
-- Every item in the checklist of the `review` agent (`.claude/agents/review.md`, step 4): erasable TypeScript, one tsconfig, the 1500 ms hook budget, fail-closed in CI, `isOffSwitch` for anything that weakens supervision, context is information, `CTRLPLANE_NESTED`, `CTRLPLANE_HOME` isolation, exit codes, file races, test hygiene, pinned workflow actions, comments.
+- Every item in the checklist of the `review` agent (`.claude/agents/review.md`, step 4): erasable TypeScript, one tsconfig, the 1500 ms hook budget, fail-closed in CI, `isOffSwitch` for anything that weakens supervision, context is information, no environment skip switch, `CTRLPLANE_HOME` isolation, exit codes, file races, test hygiene, pinned workflow actions, comments.
 - Grep `docs/PITFALLS.md` for each changed file and function name. A change that walks into a known trap is a finding.
 - Grep `docs/DECISIONS.md` for the area. An edited old entry is a finding; a change that goes against a decision needs a new entry.
 - **Tests:** each bug fix has a `regression: ...` test. Read it and judge whether it would fail on the base code. When you cannot tell, say so in the finding.
