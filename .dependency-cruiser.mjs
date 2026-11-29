@@ -10,6 +10,8 @@ const ALLOWED = {
   "agent-adapters": ["core", "daemon"],
   verifier: ["core", "git-analyzer", "intent"],
   explanation: ["core", "git-analyzer"],
+  // Layer 2 (D-25). No Layer-1 package lists it, so none can import it: the rules never wait on a model.
+  supervisor: ["core", "storage"],
 };
 
 const packageRules = Object.entries(ALLOWED).map(([name, deps]) => ({

@@ -52,6 +52,10 @@ _Avoid_: immutable log, ledger
 A decision the project made, written in its project policy as a check on which files it covers and what a change to them may not do (D-24).
 _Avoid_: architecture rule, lint rule
 
+**Supervisor**:
+Layer 2 of supervision (D-25): a model the developer chose, run through their own harness CLI, that refines a task, judges a delegable ask, answers the agent's code-level questions and checks the finished work. It never writes code and never overrides a rule's deny.
+_Avoid_: AI reviewer, copilot, the daemon (that is the supervisor process of Layer 1)
+
 **Project policy**:
 The rule settings committed with a repository, shared by everyone who clones it; they can only make supervision stricter.
 _Avoid_: team policy, org policy

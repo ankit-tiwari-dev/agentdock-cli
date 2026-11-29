@@ -82,8 +82,8 @@ export type CommandSafety =
 /**
  * Every `ctrlplane` command, with the sub-commands an agent must never run on itself: they stop, pause,
  * weaken or uninstall supervision (`init` can rewrite the hooks), write what the next session is told
- * (`handoff`, `memory add`) or treats as approved (`spec approve`). `supervisor` is reserved: the name stays
- * blocked for agents until it returns as the command that chooses who supervises (D-25). Both off-switch checks below are built from this table, and
+ * (`handoff`, `memory add`) or treats as approved (`spec approve`), or choose who supervises (`supervisor`, all but
+ * `status`, D-25). Both off-switch checks below are built from this table, and
  * `packages/cli/tests/command-safety.test.ts` fails when `cli.ts` has a command this table does not list.
  */
 export const CLI_COMMAND_SAFETY: Readonly<Record<string, CommandSafety>> = {
@@ -94,7 +94,7 @@ export const CLI_COMMAND_SAFETY: Readonly<Record<string, CommandSafety>> = {
   policies: { offSwitch: ["disable", "off", "observe", "set"] },
   memory: { offSwitch: ["add", "rm"] },
   spec: { offSwitch: ["approve"], matchInProse: false },
-  supervisor: { offSwitch: ["set-key", "remove-key", "use"] },
+  supervisor: { safeOnly: ["status"] },
   handoff: { safeOnly: ["show"], matchInProse: false },
   resume: "safe",
   "check-design": "safe",

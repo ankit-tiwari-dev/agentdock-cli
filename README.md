@@ -144,6 +144,19 @@ It reads the rules from the base, so a branch cannot drop the rule it breaks, an
 
 The hook checks only Edit and Write calls; a file written by a shell command is caught by `check-design`.
 
+### Supervisor (Layer 2)
+
+The rules above decide most calls on their own. The Supervisor is a second, slower layer for what rules cannot write down (D-25). It runs through your own Claude Code login with the model you pick, never with an API key, and never changes what a rule denies. Choose it in your own terminal (an agent cannot run these):
+
+```bash
+ctrlplane supervisor setup --harness claude --model opus      # every checkpoint uses opus
+ctrlplane supervisor setup --model opus --judge-model sonnet  # a faster model for one checkpoint
+ctrlplane supervisor setup --off                              # rules only
+ctrlplane supervisor status --check                           # one small call to test it
+```
+
+Until you choose, your first prompt in Claude Code is held with these commands. The settings live in `$CTRLPLANE_HOME/supervisor.json` and hold no secret. Each Supervisor call runs with no tools, no MCP servers, no settings and no hooks, from an empty folder, and is recorded in `audit.db` with its model, outcome, duration and cost. `npm run check:supervisor-isolation` proves the isolation against your installed `claude`.
+
 ## Development
 
 ```bash

@@ -331,6 +331,10 @@ test("hook without a daemon: SessionStart returns the pack as additionalContext 
 
 test("regression: a process with CTRLPLANE_NESTED=1 in its environment is supervised like any other", async () => {
   // The variable once made the hook return at once, so anything that set it ran unsupervised (D-22).
+  // Outside CI mode, or a hook with no daemon would deny the call anyway and the test would prove nothing.
+  const saved = { CI: process.env.CI, CTRLPLANE_MODE: process.env.CTRLPLANE_MODE };
+  delete process.env.CI;
+  delete process.env.CTRLPLANE_MODE;
   process.env.CTRLPLANE_NESTED = "1";
   try {
     const out = await runHook(
@@ -339,8 +343,10 @@ test("regression: a process with CTRLPLANE_NESTED=1 in its environment is superv
       { timeoutMs: 300 },
     );
     assert.equal(out.exitCode, 2, "the recursive delete is denied");
+    assert.match(out.stderr ?? "", /Destructive command blocked/, "by the rule, not by a missing daemon");
   } finally {
     delete process.env.CTRLPLANE_NESTED;
+    for (const [name, value] of Object.entries(saved)) if (value !== undefined) process.env[name] = value;
   }
 });
 

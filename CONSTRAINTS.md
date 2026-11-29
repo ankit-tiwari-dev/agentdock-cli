@@ -65,6 +65,7 @@ A new row here is itself a floor finding (`new-exception`), so it always reaches
 
 - The architecture table lets `daemon` import `agent-adapters` and `agent-adapters` import `daemon`. The check enforces the table, so this package cycle passes until the table changes.
 - Coverage does not see code that only runs in a spawned `ctrlplane` process (hook, daemon start-up). Those paths are covered by the tests that spawn it, not by this number.
+- The Supervisor's isolation (no hook fires inside `claude -p`) depends on Claude Code's settings loading, which is not a documented contract. `npm run check:supervisor-isolation` proves it against the installed `claude`, but needs a login, so it runs by hand after a Claude Code update, not in CI.
 - A pull request's CI runs that pull request's own workflow and `floor-guard.ts`, so a change to either could set the sign-off without the label. The label is a signal for an honest change, not a guard against a hostile one (D-19); changes to `.github/workflows/` and `scripts/floor-guard.ts` need a careful read.
 - No external check runs against a live product here: the hook has no URL. CodeQL, osv-scanner and gitleaks are the outside opinions.
 

@@ -19,6 +19,19 @@ export interface HookRunOptions {
   contextProvider?: (payload: AgentHookPayload, projectRoot: string) => Promise<string | undefined>;
   /** Replaces the daemon call (tests). */
   dispatch?: typeof dispatchHook;
+  /** Holds a Claude Code prompt until a Supervisor is chosen (D-25); the real hook passes one, tests may not. */
+  setupGate?: () => string | null | Promise<string | null>;
+}
+
+const NESTED_DENY =
+  "[ctrlplane] Inside a Supervisor call no tool may run: the Supervisor only reads what it is given (D-25).";
+
+/** Inside a Supervisor call (live nonce) nothing runs: stricter than normal supervision, never weaker. */
+async function nestedOutput(eventName: string | undefined): Promise<HookProcessOutput | null> {
+  const { SUPERVISOR_CALL_ENV, isNestedSupervisorCall } = await import("../../../supervisor/src/nonce.ts");
+  if (!process.env[SUPERVISOR_CALL_ENV] || !isNestedSupervisorCall()) return null;
+  const event = normalizeEventName(eventName) ?? eventName;
+  return event === "PreToolUse" ? { exitCode: 2, stderr: NESTED_DENY } : { exitCode: 0 };
 }
 
 // Tool-call hooks stay on the fast path: only these events load the context store.
@@ -29,6 +42,15 @@ export async function runHook(
   stdinText: string,
   options: HookRunOptions = {},
 ): Promise<HookProcessOutput> {
+  if (process.env.CTRLPLANE_SUPERVISOR_CALL) {
+    try {
+      const nested = await nestedOutput(eventName);
+      if (nested) return nested;
+    } catch {
+      // An unreadable nonce proves nothing: supervise as usual.
+    }
+  }
+
   const fallbackCwd = options.cwd ?? process.cwd();
   // Read before anything that can crash, so a crash later on can always be bypassed by the developer (D-18).
   let startRoot = fallbackCwd;
@@ -56,6 +78,11 @@ export async function runHook(
   try {
     payload = normalizeHookPayload(eventName, raw, fallbackCwd, options.agent);
     projectRoot = findProjectRoot(payload.cwd) ?? findProjectRoot(fallbackCwd) ?? payload.cwd;
+
+    if (options.setupGate && payload.hookEventName === "UserPromptSubmit" && payload.agent === "claude-code") {
+      const hold = await options.setupGate();
+      if (hold) return formatHookOutput(payload, { decision: "DENY", exitCode: 0, stderrMessage: hold, latencyMs: 0 });
+    }
 
     const dispatch = options.dispatch ?? dispatchHook;
     verdict = await dispatch(payload, { projectPath: projectRoot, timeoutMs: options.timeoutMs });
@@ -176,6 +203,7 @@ export async function handleHookCommand(eventName: string, args: string[] = []):
 
   const out = await runHook(eventName, stdinPayload, {
     agent,
+    setupGate: async () => (await import("../../../supervisor/src/setup-gate.ts")).setupGateMessage({ ci: isCiMode() }),
     contextProvider: async (payload, root) =>
       (await import("../../../context/src/hook-context.ts")).contextForHook(payload, root),
   });
