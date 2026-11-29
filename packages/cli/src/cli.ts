@@ -10,6 +10,7 @@ import { handleBacktraceCommand } from "./commands/backtrace-cmd.ts";
 import { handleCommitCommand } from "./commands/commit-cmd.ts";
 import { handlePauseCommand, handlePoliciesCommand, handleResumeCommand } from "./commands/policies-cmd.ts";
 import { handleCheckDesignCommand } from "./commands/check-design-cmd.ts";
+import { handleSupervisorCommand } from "./commands/supervisor-cmd.ts";
 import { failed, ok, type CommandResult } from "./commands/result.ts";
 import {
   handleCapabilitiesCommand,
@@ -48,6 +49,12 @@ POLICY COMMANDS:
                                       Dry-run a tool call; exits 1 if --expect fails
   check-design [--base origin/main]   Check the branch against the design rules in .ctrlplane/policies.json
                                       at the base; exits 1 on a broken rule, 2 if it cannot check
+
+SUPERVISOR (LAYER 2, D-25) — run these in your own terminal:
+  supervisor setup --harness claude --model <model>
+                                      Choose the Supervisor; --off for rules only, --<checkpoint>-model per checkpoint
+  supervisor status [--check]         Show the Supervisor; --check makes one small call
+  supervisor off                      Rules only, keep the settings
 
 CONTEXT COMMANDS:
   context [--source compact]          Show the context pack a new session receives
@@ -106,6 +113,7 @@ export const COMMANDS: Readonly<Record<string, (args: string[]) => CommandResult
     return ok(handleInit({ agent }).message);
   },
   policies: (args) => handlePoliciesCommand(args[0], args.slice(1)),
+  supervisor: (args) => handleSupervisorCommand(args[0], args.slice(1)),
   // Exits 1 on a broken design rule and 2 when it cannot check, so CI fails closed.
   "check-design": (args) => handleCheckDesignCommand(args),
   pause: (args) => handlePauseCommand(args),

@@ -20,7 +20,8 @@
     "check:coverage": "npm run --silent test:coverage && node scripts/warn-window.ts 2026-12-05 scripts/coverage-gate.ts coverage/lcov.info",
     "check:arch": "node scripts/warn-window.ts 2026-12-05 node_modules/dependency-cruiser/bin/dependency-cruiser.mjs packages --config .dependency-cruiser.mjs --ignore-known .dependency-cruiser-known-violations.json --output-type err",
     "check:hook-latency": "node scripts/warn-window.ts 2026-12-05 scripts/bench-hook.ts --check",
-    "check:task": "node scripts/agent-check.ts task"
+    "check:task": "node scripts/agent-check.ts task",
+    "check:supervisor-isolation": "node scripts/check-supervisor-isolation.ts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

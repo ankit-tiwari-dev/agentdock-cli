@@ -296,3 +296,25 @@ One entry per decision: what we chose, why, and what we gave up. Append new entr
   - The hook sees only Edit and Write calls, so a shell write reaches `check-design` first (D-19).
   - Import detection is line-based: it reads the common import forms, not a parse of the file.
   - A malformed rule makes the hook fall back to the built-in rules, without the design rules, until it is fixed; `check-design` and `policies list` report the error.
+
+## D-25 · Two-layer supervision: deterministic rules first, then a Supervisor through the developer's own harness CLI; supersedes D-21 and D-22
+
+- **Decision:**
+  - **Layer 1** is the policy engine as it is: fast, deterministic and token-free. A hard `DENY` and a clear `ALLOW` are final; no model ever sees or changes them.
+  - **Layer 2** is a Supervisor, a strict tech-lead persona that never writes code. It runs through the developer's own `claude -p` with the model the developer chose, on the developer's own login. AgentDock still reads, stores and passes no API key.
+  - It is asked at four checkpoints, built in later phases: refining a task prompt (`UserPromptSubmit`), judging a Layer-1 ask for a delegable rule (`PreToolUse`), answering the agent's code-level questions, and verifying the finished work against the approved spec with a plain-English explanation (`Stop`).
+  - **Who supervises** is set with `ctrlplane supervisor setup|status|off` in `$CTRLPLANE_HOME/supervisor.json`, never in a repo. Everything but `status` is an off-switch for agents (`CLI_COMMAND_SAFETY`). Until a profile exists, a Claude Code prompt is held with the setup command; `setup --off` chooses rules only. CI is never held.
+  - **One way from a verdict to a decision:** `combine()` in `packages/supervisor/src/combine.ts`. An ask can become `DENY` or stay an ask; it becomes `ALLOW` only for a rule on the reviewed list `DELEGATION_CANDIDATES` and in the profile's `delegable`. The list starts empty: every ask rule in today's catalog is a safety call.
+  - **One place starts a model:** `runSupervisor()` in `packages/supervisor/src/runner.ts`. The Supervisor gets no built-in tools, no MCP servers, no user, project or local settings (so no hooks: `--setting-sources ""` and `disableAllHooks`), no saved session, and an empty temp folder as its working directory. It reads only the input AgentDock builds, redacted and size-capped (`buildInput`). Its answer must match a JSON schema, checked by the harness and again by AgentDock; anything else is a failure, and each checkpoint falls back to its safe outcome.
+  - **No recursion, no skip switch:** each call holds a nonce whose file exists in `$CTRLPLANE_HOME/run/` only for that call. A hook that sees a live nonce denies every tool call and never asks a Supervisor. The variable without its file changes nothing, unlike `CTRLPLANE_NESTED`.
+  - **Audit:** each call writes one `supervisor_runs` row in `audit.db`: checkpoint, model, status, verdict, redacted reason and output, the input's hash and size (not the input), cost and duration.
+  - **Supersedes D-21** ("calls no model provider"; "holds no keys" stays) and **D-22** (no path calls a model; the nonce replaces `CTRLPLANE_NESTED`). **Amends D-20:** checking the agent's work against the spec returns, as the verifier checkpoint. **Amends D-17:** AgentDock runs a model for its own judgement, never the developer's agent. A task spec reaches the agent only after the developer replies `go` to it, keeping D-6 and D-10.
+- **Why:**
+  - Rules stop the moves that can be written down (D-24). The decisions an agent bends most are the ones that cannot: scope, intent, an architecture choice made in prose. A second reader is needed there, and the developer's own harness already has one, logged in.
+  - Keeping Layer 1 first and final means a Supervisor mistake can only ask the developer more, never allow what a rule denies.
+  - Each isolation flag was checked against Claude Code 2.1.332: with them, no hook fired from `settings.json` or `settings.local.json`, the tool list and MCP servers were empty, and the call used the subscription login (`apiKeySource: none`). Without them, all six hooks fired, and `claude -p` loaded every claude.ai connector of the account.
+- **Cost:**
+  - Each Supervisor call spends tokens on the developer's plan and takes seconds; triggers and caching in the checkpoints keep the number of calls down, and every call's cost is recorded.
+  - Hook loading in `claude -p` is not a documented contract. `npm run check:supervisor-isolation` re-proves it against the installed `claude`; it needs a login, so it runs by hand, not in CI.
+  - Only Claude Code is supported as the harness; other harnesses keep Layer 1 alone.
+  - A Supervisor can be wrong or misled by text an agent wrote into the code it is shown. It can only loosen a delegable ask, and every verdict is logged.

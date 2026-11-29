@@ -40,17 +40,20 @@ Dependencies only point downwards. `core` depends on nothing, and `cli` sits on 
 | `agent-adapters` | Per-agent payload normalizers, hook install/uninstall, hook client, transcript backtracer                                                                                               | core, daemon                                 |
 | `verifier`       | Deterministic checks plus the criteria audit against the spec                                                                                                                           | core, git-analyzer, intent                   |
 | `explanation`    | Diff explanation, blast radius, comprehension quiz, prompt coach                                                                                                                        | core, git-analyzer                           |
+| `supervisor`     | Layer 2 (D-25): the Supervisor profile, the one runner that starts `claude -p`, the nonce guard, `combine()`, answer schemas, redacted inputs                                           | core, storage                                |
 | `cli`            | The `ctrlplane` command and the hook entry point; `check-design` for CI                                                                                                                 | all of the above                             |
 
 ## Where state lives
 
-| Path                                                        | Holds                                                  |
-| ----------------------------------------------------------- | ------------------------------------------------------ |
-| `<project>/.ctrlplane/audit.db`                             | Events, sessions, context and memory for this project  |
-| `<project>/.ctrlplane/blobs/`                               | Large tool payloads, gzip-compressed, named by SHA-256 |
-| `<project>/.ctrlplane/spec.md`                              | The developer's spec and its approval                  |
-| `<project>/.ctrlplane/policies.json`, `policies.local.json` | Project rule settings (shared, and personal)           |
-| `<project>/.ctrlplane/daemon.lock`                          | PID and IPC address of the running daemon              |
-| `$CTRLPLANE_HOME/policies.json` (default `~/.ctrlplane`)    | The developer's own rule settings for every project    |
+| Path                                                        | Holds                                                                                    |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `<project>/.ctrlplane/audit.db`                             | Events, sessions, context and memory for this project                                    |
+| `<project>/.ctrlplane/blobs/`                               | Large tool payloads, gzip-compressed, named by SHA-256                                   |
+| `<project>/.ctrlplane/spec.md`                              | The developer's spec and its approval                                                    |
+| `<project>/.ctrlplane/policies.json`, `policies.local.json` | Project rule settings (shared, and personal)                                             |
+| `<project>/.ctrlplane/daemon.lock`                          | PID and IPC address of the running daemon                                                |
+| `$CTRLPLANE_HOME/policies.json` (default `~/.ctrlplane`)    | The developer's own rule settings for every project                                      |
+| `$CTRLPLANE_HOME/supervisor.json`                           | Who supervises: harness, model, per-checkpoint models, delegable rules (no secret; D-25) |
+| `$CTRLPLANE_HOME/run/`                                      | One nonce file per running Supervisor call, removed when it ends                         |
 
 Design rationale: `docs/DECISIONS.md`. Known traps: `docs/PITFALLS.md`.

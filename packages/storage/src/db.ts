@@ -177,6 +177,23 @@ export class StorageEngine {
       CREATE TRIGGER IF NOT EXISTS memory_ai AFTER INSERT ON memory BEGIN
         INSERT INTO memory_fts(rowid, body, tags) VALUES (new.id, new.body, new.tags);
       END;
+      CREATE TABLE IF NOT EXISTS supervisor_runs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id TEXT,
+        event_id TEXT,
+        checkpoint TEXT NOT NULL,
+        model TEXT NOT NULL,
+        status TEXT NOT NULL,
+        verdict TEXT,
+        reason TEXT,
+        output_json TEXT,
+        input_sha256 TEXT NOT NULL,
+        input_bytes INTEGER NOT NULL,
+        cost_usd REAL,
+        duration_ms INTEGER NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_supervisor_runs_session ON supervisor_runs(session_id, created_at);
       CREATE TRIGGER IF NOT EXISTS memory_ad AFTER DELETE ON memory BEGIN
         INSERT INTO memory_fts(memory_fts, rowid, body, tags) VALUES ('delete', old.id, old.body, old.tags);
       END;
@@ -626,6 +643,60 @@ export class StorageEngine {
     return rows.map(toMemoryNote);
   }
 
+  // --- Supervisor runs (D-25): one row per Layer-2 call, whatever its outcome ---
+
+  public addSupervisorRun(run: Omit<SupervisorRun, "id" | "createdAt"> & { createdAt?: number }): number {
+    const res = this.db
+      .prepare(
+        `INSERT INTO supervisor_runs (session_id, event_id, checkpoint, model, status, verdict, reason, output_json,
+          input_sha256, input_bytes, cost_usd, duration_ms, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        run.sessionId ?? null,
+        run.eventId ?? null,
+        run.checkpoint,
+        run.model,
+        run.status,
+        run.verdict ?? null,
+        run.reason === undefined ? null : redactSecrets(run.reason).sanitized,
+        run.output === undefined ? null : JSON.stringify(redactObject(run.output)),
+        run.inputSha256,
+        run.inputBytes,
+        run.costUsd ?? null,
+        Math.round(run.durationMs),
+        run.createdAt ?? Date.now(),
+      );
+    return Number(res.lastInsertRowid);
+  }
+
+  /** Newest first. */
+  public listSupervisorRuns(options: { sessionId?: string; limit?: number } = {}): SupervisorRun[] {
+    const limit = options.limit ?? 50;
+    const rows = (
+      options.sessionId
+        ? this.db
+            .prepare(`SELECT * FROM supervisor_runs WHERE session_id = ? ORDER BY created_at DESC, id DESC LIMIT ?`)
+            .all(options.sessionId, limit)
+        : this.db.prepare(`SELECT * FROM supervisor_runs ORDER BY created_at DESC, id DESC LIMIT ?`).all(limit)
+    ) as Record<string, unknown>[];
+    return rows.map((r) => ({
+      id: Number(r.id),
+      sessionId: (r.session_id as string | null) ?? undefined,
+      eventId: (r.event_id as string | null) ?? undefined,
+      checkpoint: r.checkpoint as string,
+      model: r.model as string,
+      status: r.status as SupervisorRun["status"],
+      verdict: (r.verdict as string | null) ?? undefined,
+      reason: (r.reason as string | null) ?? undefined,
+      output: r.output_json ? (JSON.parse(r.output_json as string) as unknown) : undefined,
+      inputSha256: r.input_sha256 as string,
+      inputBytes: Number(r.input_bytes),
+      costUsd: r.cost_usd === null ? undefined : Number(r.cost_usd),
+      durationMs: Number(r.duration_ms),
+      createdAt: Number(r.created_at),
+    }));
+  }
+
   public close(): void {
     this.db.close();
   }
@@ -660,4 +731,23 @@ function toMemoryNote(r: Record<string, unknown>): MemoryNote {
     pinned: Number(r.pinned) === 1,
     createdAt: Number(r.created_at),
   };
+}
+
+export interface SupervisorRun {
+  id: number;
+  sessionId?: string;
+  eventId?: string;
+  checkpoint: string;
+  model: string;
+  /** ok: a valid answer; the others mean the checkpoint fell back to its safe outcome. */
+  status: "ok" | "timeout" | "error" | "invalid";
+  verdict?: string;
+  reason?: string;
+  output?: unknown;
+  /** The input is not stored, only its hash and size, so a run can be matched without keeping the code it saw. */
+  inputSha256: string;
+  inputBytes: number;
+  costUsd?: number;
+  durationMs: number;
+  createdAt: number;
 }
