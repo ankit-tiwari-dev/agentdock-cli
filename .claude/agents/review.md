@@ -33,7 +33,7 @@ Read each changed file in full, not only the hunks. Grep each changed export to 
 - **Off-switch:** a new `ctrlplane` command or option that stops, pauses, weakens or uninstalls supervision, or writes what the next session is told, is classified in `CLI_COMMAND_SAFETY` (`packages/policy-engine/src/default-rules.ts`); `command-safety.test.ts` fails otherwise.
 - **Shell rules** match the parsed words (`packages/policy-engine/src/shell.ts`, `argvVariants`), never the raw text alone.
 - **Context is information:** the context pack takes only an approved spec, the session's own captures and memory the developer added (`packages/context/src/pack.ts`). Nothing an agent controls may read as an instruction or forge a section (`ISSUE.md` → I-29).
-- **Nested runs:** any `claude -p` the code starts sets `CTRLPLANE_NESTED=1`.
+- **No skip switch:** nothing in the environment makes the hook return early or skip the rules (D-22).
 - **State:** user state under `CTRLPLANE_HOME`, project state under `<project>/.ctrlplane/`. A `:memory:` store writes nothing in the project. Secrets are redacted before anything is stored (`docs/DECISIONS.md` → D-4).
 - **Exit codes:** a command that fails exits non-zero (`ISSUE.md` → I-39).
 - **File races:** no `existsSync` followed by a read or write of the same path (`ISSUE.md` → I-50).

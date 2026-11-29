@@ -91,7 +91,6 @@ export class SupervisorDaemon {
   private controlToken = randomBytes(32).toString("hex");
   private projectEngine: ProjectEngine | null;
   private reloading = false;
-  private recorderOptions: RecorderOptions;
   private recorder: ContextRecorder;
   private usageJobs: UsageJobQueue;
 
@@ -108,8 +107,7 @@ export class SupervisorDaemon {
       (config.overrides
         ? new PolicyEngine(undefined, { overrides: config.overrides })
         : fallbackProjectEngine(this.projectRoot));
-    this.recorderOptions = { aiSummaries: this.projectEngine?.config.context.aiSummaries ?? false, ...config.recorder };
-    this.recorder = new ContextRecorder(this.storage, this.projectRoot, this.recorderOptions);
+    this.recorder = new ContextRecorder(this.storage, this.projectRoot, config.recorder);
     this.usageJobs = new UsageJobQueue({
       storage: this.storage,
       home: config.usage?.home ?? homedir(),
@@ -138,7 +136,6 @@ export class SupervisorDaemon {
       .then((next) => {
         this.projectEngine = next;
         this.policyEngine = next.engine;
-        this.recorderOptions.aiSummaries = next.config.context.aiSummaries;
       })
       .catch((err) => {
         console.error(`[ctrlplane daemon] config reload failed, keeping previous rules: ${String(err)}`);

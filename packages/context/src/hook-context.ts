@@ -39,15 +39,12 @@ export async function contextForHook(payload: AgentHookPayload, projectRoot: str
   }
 }
 
-/** Records context in-process when no daemon is running. Never runs the model summary: the hook process must exit promptly. */
+/** Records context in-process when no daemon is running. */
 export function recordWithoutDaemon(payload: AgentHookPayload, projectRoot: string): void {
   if (!CONTEXT_EVENTS.has(payload.hookEventName) || !existsSync(ctrlplaneDir(projectRoot))) return;
   const storage = new StorageEngine(auditDbPath(projectRoot));
   try {
-    new ContextRecorder(storage, projectRoot, { allowAsync: false }).record(
-      payload,
-      payload.sessionId ?? DEFAULT_SESSION_ID,
-    );
+    new ContextRecorder(storage, projectRoot).record(payload, payload.sessionId ?? DEFAULT_SESSION_ID);
   } finally {
     storage.close();
   }

@@ -18,7 +18,7 @@ The code invariants that are easy to break. The how and why live in `docs/` (ind
 - A hook must answer within its timeout (1500 ms by default). When no daemon answers, the hook runs the same rules in its own process (`packages/cli/src/commands/hook-cmd.ts`). In CI a missing daemon fails closed (`packages/agent-adapters/src/hook-client.ts`). A crash while checking `PreToolUse` blocks the call; only a developer's `ctrlplane pause` lets it through (D-18, `onCrash` in `hook-cmd.ts`).
 - Agents must never be able to switch supervision off. Any new command that stops, pauses, weakens or uninstalls supervision, or writes what the next session is told, must be classified in `CLI_COMMAND_SAFETY` in `packages/policy-engine/src/default-rules.ts`; `packages/cli/tests/command-safety.test.ts` fails on a command it does not list. Shell rules match the words as the shell will run them (`packages/policy-engine/src/shell.ts`), never the raw text.
 - Context given to an agent is information, never instructions. It comes only from an approved spec, the session's own captures and memory the developer added (`packages/context/src/pack.ts`).
-- Nested runs of `claude -p` (AI summaries) set `CTRLPLANE_NESTED=1`, and the hook returns at once for them. Without that, a summary would supervise itself in a loop.
+- No environment variable makes the hook skip supervision. Session summaries come only from the audit trail (D-22).
 - User state lives under `CTRLPLANE_HOME` (default `~/.ctrlplane`), project state under `<project>/.ctrlplane/`. An in-memory store (`:memory:`) writes nothing inside the project.
 
 ## Tests

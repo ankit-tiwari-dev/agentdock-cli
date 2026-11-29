@@ -11,7 +11,7 @@ Facts first, theories second. Do not change code until step 4.
 
 - The exact command, prompt or tool call, what was expected, and what happened.
 - The agent (Claude Code, Codex, OpenCode), the OS, and `node -v`.
-- The variables that change the hook's path: `CI`, `CTRLPLANE_MODE`, `CTRLPLANE_NESTED`, `CTRLPLANE_HOME`.
+- The variables that change the hook's path: `CI`, `CTRLPLANE_MODE`, `CTRLPLANE_HOME`.
 
 ## 2. Collect the ground truth
 

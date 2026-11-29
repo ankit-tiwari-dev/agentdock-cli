@@ -29,9 +29,6 @@ export async function runHook(
   stdinText: string,
   options: HookRunOptions = {},
 ): Promise<HookProcessOutput> {
-  // The summariser's own `claude -p` child must never be supervised by, or recorded into, the session it summarises.
-  if (process.env.CTRLPLANE_NESTED === "1") return { exitCode: 0 };
-
   const fallbackCwd = options.cwd ?? process.cwd();
   // Read before anything that can crash, so a crash later on can always be bypassed by the developer (D-18).
   let startRoot = fallbackCwd;

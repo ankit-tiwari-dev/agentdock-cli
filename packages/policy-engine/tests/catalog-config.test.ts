@@ -375,3 +375,27 @@ test("regression: a relative CTRLPLANE_HOME drops the user scope and still prote
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("an old config that still sets context.aiSummaries loads, ignores it, and warns once", () => {
+  const dir = tempProject();
+  const writes: string[] = [];
+  const original = process.stderr.write.bind(process.stderr);
+  process.stderr.write = ((chunk: string | Uint8Array) => {
+    writes.push(String(chunk));
+    return true;
+  }) as typeof process.stderr.write;
+  try {
+    writeFileSync(
+      join(dir, ".ctrlplane", "policies.json"),
+      JSON.stringify({ context: { aiSummaries: true, maxChars: 900 } }),
+    );
+    const config = loadPolicyConfig(dir);
+    loadPolicyConfig(dir);
+    assert.equal(config.context.maxChars, 900, "the rest of the context settings still apply");
+    assert.equal("aiSummaries" in config.context, false);
+    assert.equal(writes.filter((w) => w.includes("aiSummaries")).length, 1, writes.join(""));
+  } finally {
+    process.stderr.write = original;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
