@@ -350,3 +350,19 @@ test("main signs off a complete new exception only when CONSTRAINTS_EXCEPTION_AP
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("regression: a decision, issue or pitfall reference in a rule row is an ID, not a threshold", () => {
+  const row = (rule: string) => `| Architecture | ${rule} | \`npm run check:arch\` | CI | from 2026-12-05 |`;
+  const retargeted = fileDiff(
+    "CONSTRAINTS.md",
+    [row("the backend imports no npm package (D-15, I-46, P-3, #37); no import cycle")],
+    [row("the backend's only npm import is the SDK (D-10, I-12, P-1, #30); no import cycle")],
+  );
+  assert.deepEqual(rules(retargeted), []);
+  const loosened = fileDiff(
+    "CONSTRAINTS.md",
+    [row("coverage >= 70% of changed lines (D-15)")],
+    [row("coverage >= 80% of changed lines (D-10)")],
+  );
+  assert.deepEqual(rules(loosened), ["threshold-loosened"], "a real number in the same row is still compared");
+});

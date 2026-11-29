@@ -481,3 +481,10 @@ Covers ISSUE.md I-11 (the verification report always says lint passed): lint now
 - **Root cause:** `spec`, `audit`, `start`, `stop`, `status` and `explain` returned strings, and `packages/cli/src/cli.ts` printed them and returned 0.
 - **Fix:** `cli.ts` is a `COMMANDS` table typed to take only a `CommandResult` (`commands/result.ts`), so a string or a bare number no longer type-checks; an unknown command exits 1.
 - **Verification:** `packages/cli/tests/exit-codes.test.ts`.
+
+## I-69 · FIXED · The floor guard read a decision ID in a rule row as a changed threshold
+
+- **Symptoms:** a CONSTRAINTS.md row that only moved its decision reference, such as "(D-10)" to "(D-15)" when a decision was superseded, failed `check:floor` with `threshold-changed`. No exception can cover that finding, so a pull request that tightened the row could not pass.
+- **Root cause:** `thresholds()` in `scripts/floor-guard.ts:117` takes every number in a row as a threshold and compares them by position, decision, issue, pitfall and ticket numbers included.
+- **Fix:** `thresholds()` skips a number that is part of a `D-`, `I-` or `P-` reference or a `#` ticket number. Real numbers in the same row are still compared. The same file as AgentDock's (its I-31).
+- **Verification:** `regression: a decision, issue or pitfall reference in a rule row is an ID, not a threshold` in `scripts/tests/floor-guard.test.ts` failed with `threshold-changed` before the fix and passes after; a loosened percentage in the same row still fails.
