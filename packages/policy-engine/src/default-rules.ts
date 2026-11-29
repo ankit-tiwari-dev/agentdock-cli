@@ -97,6 +97,7 @@ export const CLI_COMMAND_SAFETY: Readonly<Record<string, CommandSafety>> = {
   supervisor: { offSwitch: ["set-key", "remove-key", "use"] },
   handoff: { safeOnly: ["show"], matchInProse: false },
   resume: "safe",
+  "check-design": "safe",
   context: "safe",
   capabilities: "safe",
   start: "safe",

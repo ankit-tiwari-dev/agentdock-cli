@@ -11,7 +11,16 @@ export type PolicyEvent =
 export type PolicyMode = "enforce" | "observe";
 
 export type PolicyCategory =
-  "integrity" | "secrets" | "destructive" | "git" | "infra" | "database" | "packages" | "workflow" | "agent-behavior";
+  | "integrity"
+  | "secrets"
+  | "destructive"
+  | "git"
+  | "infra"
+  | "database"
+  | "packages"
+  | "workflow"
+  | "agent-behavior"
+  | "design";
 
 export type ConditionType =
   "EXISTING_FILE_MODIFIED" | "DELETION_OF_ASSERTIONS" | "REGEX_COMMAND_MATCH" | "PATH_GLOB_MATCH" | "AST_PATTERN_MATCH";

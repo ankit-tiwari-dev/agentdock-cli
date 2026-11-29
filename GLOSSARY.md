@@ -48,6 +48,10 @@ _Avoid_: agent diff, patch
 The local record of every tool call AgentDock saw and the verdict it gave, kept per project.
 _Avoid_: immutable log, ledger
 
+**Design rule**:
+A decision the project made, written in its project policy as a check on which files it covers and what a change to them may not do (D-24).
+_Avoid_: architecture rule, lint rule
+
 **Project policy**:
 The rule settings committed with a repository, shared by everyone who clones it; they can only make supervision stricter.
 _Avoid_: team policy, org policy

@@ -7,3 +7,4 @@ export * from "./command-checks.ts";
 export * from "./catalog.ts";
 export * from "./config.ts";
 export * from "./project-engine.ts";
+export * from "./design-rules.ts";

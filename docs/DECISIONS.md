@@ -278,3 +278,21 @@ One entry per decision: what we chose, why, and what we gave up. Append new entr
   - During a session the summary trails the latest turn by about 5 seconds.
   - A shell change to a file the session never named shows as changed in the window, not as the session's own.
   - Sessions created while the daemon was down have no starting commit, so they record `NO_BASE`.
+
+## D-24 · Design decisions are guarded by declared rules, in the hook and in CI, with no model
+
+- **Decision:**
+  - A repo writes the decisions an agent must not bend as **design rules** in `designRules` of its policy files (`packages/policy-engine/src/design-rules.ts`). Each names its decision (`D-15`), the files it covers and one of three kinds: `protect-path`, `forbid-import`, `forbid-pattern`.
+  - Rules are data, never code. Any scope may add one, since a rule only tightens supervision (D-16); the same id in two config files is an error, so no scope replaces another's rule.
+  - **While the agent works:** each rule runs as a `PreToolUse` policy rule `DESIGN-<id>` on Edit and Write calls. A hit denies or asks, and the reason names the decision.
+  - **At merge:** `ctrlplane check-design --base <ref>` checks the added lines of the branch, uncommitted and new files included. It reads the rules from the base commit, so a branch cannot drop the rule it breaks. Exit 0 when every rule holds, 1 when one is broken, 2 when it cannot check, so CI fails closed.
+  - A malformed rule is an error. A rule citing a decision `docs/DECISIONS.md` has no heading for is a warning.
+- **Why:**
+  - An agent bends the decisions above the code to make its task pass, and the damage shows months later. The guard has to stop that move, not explain it afterwards.
+  - **Rejected: a model reviewing the diff against `DECISIONS.md`.** It costs tokens on every review, its findings can be wrong, and D-21 rules out calling a model.
+  - The hook gives the agent the decision while it can still change course; CI catches what the hook cannot see.
+- **Cost:**
+  - Only a decision that can be written as a path, import or pattern rule is guarded. The rest stays with the developer's review.
+  - The hook sees only Edit and Write calls, so a shell write reaches `check-design` first (D-19).
+  - Import detection is line-based: it reads the common import forms, not a parse of the file.
+  - A malformed rule makes the hook fall back to the built-in rules, without the design rules, until it is fixed; `check-design` and `policies list` report the error.
