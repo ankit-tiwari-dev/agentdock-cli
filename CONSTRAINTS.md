@@ -48,6 +48,13 @@ Measured 2026-11-21 with `npm run test:coverage` (Node 26.13, Windows). The 0.5 
 
 ## Exceptions
 
+A new row here is itself a floor finding (`new-exception`), so it always reaches the developer. It passes CI only with their sign-off (D-26):
+
+1. Add the row in the same pull request as the change it covers, with every cell filled: ID (`E<n>` or `W<n>`), the floor rule, at least one backticked path, a reason a reviewer can judge, an `@owner`, and an expiry in the future and at most a year away.
+2. The developer reads the row in the diff and adds the `exception-approved` label to the pull request. CI re-runs, and `check:floor` lets complete new rows pass, printing each signed-off ID.
+3. The label signs off new rows and nothing else. A deleted test, a removed assertion, a skipped test or a weakened rule that no row covers still fails, and so does an incomplete row. Locally and without the label, a new row always fails.
+4. The label stays on through later pushes. A push that adds another row after the sign-off rides on it, so remove and re-add the label when the rows change. Agents cannot add the label (`RULE-BLOCK-SELF-SIGNOFF`).
+
 | ID  | Rule                       | Path                                                                            | Reason                                                                                                                                                                                                                              | Owner             | Expires    |
 | --- | -------------------------- | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | ---------- |
 | W1  | Architecture: layer-daemon | `packages/daemon/src/supervisor-daemon.ts` → `packages/context/src/recorder.ts` | The daemon records context through `context`, which the architecture table does not list for `daemon`. Either record the dependency in `docs/ARCHITECTURE.md` with a decision, or move recording behind a seam the daemon is given. | @ankit-tiwari-dev | 2027-02-19 |
@@ -57,6 +64,7 @@ Measured 2026-11-21 with `npm run test:coverage` (Node 26.13, Windows). The 0.5 
 
 - The architecture table lets `daemon` import `agent-adapters` and `agent-adapters` import `daemon`. The check enforces the table, so this package cycle passes until the table changes.
 - Coverage does not see code that only runs in a spawned `ctrlplane` process (hook, daemon start-up). Those paths are covered by the tests that spawn it, not by this number.
+- A pull request's CI runs that pull request's own workflow and `floor-guard.ts`, so a change to either could set the sign-off without the label. The label is a signal for an honest change, not a guard against a hostile one (D-19); changes to `.github/workflows/` and `scripts/floor-guard.ts` need a careful read.
 - No external check runs against a live product here: the hook has no URL. CodeQL, osv-scanner and gitleaks are the outside opinions.
 
 ## When each check runs

@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import type { PolicyRule, RuleContext } from "../../core/src/index.ts";
 import { DEFAULT_SAFETY_RULES, createSafetyRules, deepFreeze, type SafetyRuleOptions } from "./default-rules.ts";
-import { argv, gitSubcommand, runsDecodedText, setsHooksPath } from "./command-checks.ts";
+import { argv, argvVariants, gitSubcommand, runsDecodedText, setsHooksPath } from "./command-checks.ts";
 import { matchesAnyGlob } from "./glob.ts";
 import { splitShellSegments } from "./shell.ts";
 
@@ -369,6 +369,35 @@ export const EXTENDED_RULES: readonly PolicyRule[] = deepFreeze([
         ? {
             message:
               "Stage files by name: `git add -A` / `git add .` can sweep in unrelated changes, build output or secrets.",
+          }
+        : null;
+    },
+  },
+  {
+    id: "RULE-BLOCK-SELF-SIGNOFF",
+    name: "Agents cannot sign off a CONSTRAINTS.md exception",
+    description:
+      "The `exception-approved` pull-request label is the developer's sign-off that lets a new exception row pass the floor check in CI. A `gh` command that adds it is denied; removing it is fine.",
+    event: "PreToolUse",
+    category: "integrity",
+    targetTools: ["Bash"],
+    action: "DENY",
+    alwaysOn: true,
+    message: "Only the developer can apply the exception-approved label: it signs off a lowered bar in CONSTRAINTS.md.",
+    check: (ctx) => {
+      const sub = ctx.subCommands.find((s) =>
+        argvVariants(s).some((t) => {
+          if (t[0] !== "gh") return false;
+          // A mention right after --remove-label only takes a sign-off away.
+          return t.some(
+            (word, i) =>
+              /exception-approved/i.test(word) && !/^--remove-label(=|$)/.test(word) && t[i - 1] !== "--remove-label",
+          );
+        }),
+      );
+      return sub
+        ? {
+            message: `Only the developer can apply the exception-approved label: it signs off a lowered bar in CONSTRAINTS.md. (Triggered by command: '${sub}')`,
           }
         : null;
     },
