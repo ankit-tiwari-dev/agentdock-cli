@@ -54,6 +54,6 @@ export function ctrlplaneHome(env: NodeJS.ProcessEnv = process.env, home: string
   return value;
 }
 
-/** The error a relative `CTRLPLANE_HOME` raises; supervisor-config.ts repeats it because it imports nothing. */
+/** The error a relative `CTRLPLANE_HOME` raises. */
 export const RELATIVE_HOME_MESSAGE =
   "CTRLPLANE_HOME must be an absolute path; a relative one would point inside the current folder. Unset it or give a full path.";

@@ -36,7 +36,7 @@ When the developer corrects a mistake, fix it and add its rule here. A rule whos
 | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | Only erasable TypeScript                                                                                | `erasableSyntaxOnly` in `tsconfig.json` (`make typecheck`)                                     |
 | State paths, `CTRLPLANE_HOME`, the default session id and the context events come from one place        | `packages/core/src/paths.ts`; ESLint `no-restricted-syntax` names the function to use          |
-| The files AgentDock copies (redactor, keychain, supervisor-config, token-pricing) import only `node:`   | ESLint `no-restricted-imports`; AgentDock's `scripts/cli-copies.ts` checks the copies          |
+| The files AgentDock copies (redactor, token-pricing) import only `node:`                                | ESLint `no-restricted-imports`; AgentDock's `scripts/cli-copies.ts` checks the copies          |
 | Every `ctrlplane` command is classified as safe or an off-switch for agents                             | `CLI_COMMAND_SAFETY`; `packages/cli/tests/command-safety.test.ts`                              |
 | A command that fails exits non-zero                                                                     | `COMMANDS` in `cli.ts` only accepts a `CommandResult`; `packages/cli/tests/exit-codes.test.ts` |
 | A test stops a daemon or server in `finally`                                                            | ESLint on test files, for `.stop()`; `.close()` and `.kill()` are still a judgment call        |
