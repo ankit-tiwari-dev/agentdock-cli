@@ -55,4 +55,4 @@ Dependencies only point downwards. `core` depends on nothing, and `cli` sits on 
 | `$CTRLPLANE_HOME/supervisor.json`                           | Dashboard supervisor provider, model and base URL (no secret) |
 | OS keychain, service `agentdock`                            | Supervisor API keys, one entry per provider                   |
 
-Design rationale: `docs/DECISIONS.md`. Known traps: `docs/PITFALLS.md`.
+The whole system with diagrams: `docs/SYSTEM-ARCHITECTURE.md`. Design rationale: `docs/DECISIONS.md`. Known traps: `docs/PITFALLS.md`.
