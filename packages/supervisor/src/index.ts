@@ -5,3 +5,6 @@ export * from "./schema.ts";
 export * from "./input.ts";
 export * from "./runner.ts";
 export * from "./setup-gate.ts";
+export * from "./credentials.ts";
+export * from "./api.ts";
+export * from "./backend.ts";

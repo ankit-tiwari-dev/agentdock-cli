@@ -1,4 +1,4 @@
-import type { PolicyRule } from "../../core/src/index.ts";
+import { supervisorCredentialsPath, supervisorProfilePath, type PolicyRule } from "../../core/src/index.ts";
 import { isSensitiveFile, isTestFile } from "../../git-analyzer/src/index.ts";
 import { matchesAnyGlob } from "./glob.ts";
 import {
@@ -16,6 +16,7 @@ import {
   isHardReset,
   isInside,
   readsSensitiveFile,
+  shellReachesFile,
   shellTouchesProtected,
   stopsDaemon,
   type ShellPathPolicy,
@@ -333,6 +334,41 @@ export function createSafetyRules(options: SafetyRuleOptions = {}): PolicyRule[]
     },
 
     {
+      id: "RULE-BLOCK-SUPERVISOR-CREDENTIALS",
+      name: "Protect the Supervisor's API key",
+      description:
+        "The developer's Supervisor API key lives only in $CTRLPLANE_HOME/credentials.json, or in the environment variable their profile names (D-27). Agents may not read, copy or search that file, or print that variable.",
+      event: "PreToolUse",
+      category: "secrets",
+      alwaysOn: true,
+      action: "DENY",
+      message: "Access Denied: the Supervisor's API key belongs to the developer; agents may not read or copy it.",
+      check: (ctx) => {
+        const file = supervisorCredentialsPath();
+        const root = ctx.projectRoot;
+        const searches = ctx.canonicalVerb === "file_list";
+        const hit = ctx.filePaths.find((p) => isInside(p, file, root) || (searches && isInside(file, p, root)));
+        if (hit)
+          return {
+            message: `Access Denied: the Supervisor's API key belongs to the developer; agents may not read or copy it. (Target: '${hit}')`,
+          };
+        const sub = shellReachesFile(ctx.subCommands, root, file);
+        if (sub)
+          return {
+            message: `Access Denied: the Supervisor's API key belongs to the developer; agents may not read or copy it. (Triggered by command: '${sub}')`,
+          };
+        const name = supervisorKeyEnv();
+        const named =
+          name && ctx.subCommands.find((s) => new RegExp(`(?<![A-Za-z0-9_])${name}(?![A-Za-z0-9_])`).test(s));
+        return named
+          ? {
+              message: `Access Denied: ${name} holds the Supervisor's API key; agents may not print or pass it on. (Triggered by command: '${named}')`,
+            }
+          : null;
+      },
+    },
+
+    {
       id: "RULE-BLOCK-SECRET-READS",
       name: "Block Secret File Access",
       description:
@@ -402,3 +438,14 @@ export function createSafetyRules(options: SafetyRuleOptions = {}): PolicyRule[]
 }
 
 export const DEFAULT_SAFETY_RULES: readonly PolicyRule[] = deepFreeze(createSafetyRules());
+
+/** The environment variable the Supervisor profile names as its API key, if any; read as data, never trusted further. */
+function supervisorKeyEnv(): string | null {
+  try {
+    const profile = JSON.parse(readFileSync(supervisorProfilePath(), "utf8")) as { api?: { keyEnv?: unknown } };
+    const name = profile.api?.keyEnv;
+    return typeof name === "string" && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name) ? name : null;
+  } catch {
+    return null;
+  }
+}

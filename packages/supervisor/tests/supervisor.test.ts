@@ -36,6 +36,7 @@ function home(): string {
 const PROFILE: SupervisorProfile = {
   version: 1,
   enabled: true,
+  backend: "claude-cli",
   harness: "claude",
   model: "opus",
   models: { judge: "sonnet" },

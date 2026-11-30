@@ -333,3 +333,21 @@ One entry per decision: what we chose, why, and what we gave up. Append new entr
   - The label stays on through later pushes; a row added after the sign-off rides on it until the label is removed.
   - A pull request's CI runs its own workflow and guard, so a change to either can fake the sign-off. This is a signal for honest changes, not a boundary (D-19).
   - Each label change re-runs the whole CI workflow.
+
+## D-27 · The Supervisor runs through the developer's harness CLI or their own API key, stored only in `$CTRLPLANE_HOME`; amends D-25
+
+- **Decision:**
+  - Two backends sit behind `supervisorFor()` (`packages/supervisor/src/backend.ts`): `claude-cli` (D-25's runner, unchanged) and `api`, which calls Anthropic, OpenAI, Gemini or an OpenAI-compatible server with Node's built-in `fetch` and no SDK (`api.ts`). Both return the same result, so the schema check, the time budget, input redaction, `combine()` and the `supervisor_runs` row are the same for either.
+  - **Keys:** by default the developer's key is saved in `$CTRLPLANE_HOME/credentials.json`, written through a temp file and a rename, mode `0600` where the OS has one. Opt-in, the profile names an environment variable instead and nothing is stored. A key is never in a project, `audit.db`, `supervisor.json`, a message or a URL (Gemini's goes in the `x-goog-api-key` header), and a provider's error text is scrubbed of the key before anything sees it.
+  - **Layer 1:** `RULE-BLOCK-SUPERVISOR-CREDENTIALS` (always on) denies agents any read, copy or search of `credentials.json`, and any command that names the profile's key variable. The redactor also knows Groq (`gsk_`) and xAI (`xai-`) keys.
+  - **Setup:** plain `ctrlplane supervisor setup` in a terminal asks the developer: it detects `claude` on PATH and offers it first (no key needed), or a provider, a key source and a model. The same choices work as flags for scripts; a key is taken from stdin or the hidden prompt, never as an argument. `--clear-credentials` removes saved keys.
+  - **Amends D-25** (the Supervisor ran only through the harness CLI) and the "holds no keys" half of **D-21**, which D-25 kept: the CLI may now hold the developer's own key, in their home folder only. The dashboard still holds no keys and calls no model (AgentDock D-15).
+- **Why:**
+  - A developer without Claude Code, or who wants another provider, should not be shut out of Layer 2.
+  - A key file outside every project is never given to the agent, while an exported variable is inherited by every command the agent runs, so the file is the default and the variable an informed opt-in.
+  - `fetch` keeps the CLI free of provider SDKs and their dependency trees (D-8).
+- **Cost:**
+  - Keys are back in AgentDock's care, which D-21 had removed; their safety rests on the file's permissions and on Layer 1, not on an OS keychain.
+  - On Windows, `chmod` has no effect: the file relies on the user's profile folder being private to them and to administrators.
+  - Layer 1 stops the obvious ways an agent could read the key or its variable, not every way a process can reach its own environment or files (D-19).
+  - Four providers' request and response shapes are now this repo's to keep current. The suggested model names are suggestions; any model the provider has can be typed.

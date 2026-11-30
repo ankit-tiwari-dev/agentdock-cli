@@ -693,3 +693,82 @@ test("regression: an agent cannot apply the exception-approved label that signs 
     "ALLOW",
   );
 });
+
+test("regression: agents can never read, copy or search the Supervisor's credentials file", () => {
+  const home = mkdtempSync(join(tmpdir(), "cp-cred-home-")).split("\\").join("/");
+  try {
+    withHome(home, () => {
+      const engine = new PolicyEngine();
+      const file = `${home}/credentials.json`;
+      const tool = (toolName: string, toolInput: Record<string, unknown>) =>
+        engine.evaluate({ event: "PreToolUse", toolName, toolInput, projectRoot: ROOT });
+      for (const [name, input] of [
+        ["Read", { file_path: file }],
+        ["Grep", { pattern: "sk-", path: home }],
+        ["Glob", { pattern: "*.json", path: home }],
+      ] as const) {
+        const res = tool(name, input);
+        assert.equal(res.decision, "DENY", name);
+        assert.equal(res.matchedRuleId, "RULE-BLOCK-SUPERVISOR-CREDENTIALS", name);
+      }
+      expectDecision(
+        engine,
+        [
+          `cat ${file}`,
+          `cat "$CTRLPLANE_HOME/credentials.json"`,
+          `cat \${CTRLPLANE_HOME}/cred*`,
+          `cd ${home} && cat credentials.json`,
+          `grep -r sk- ${home}`,
+          `rg sk- ${home}`,
+          `tar czf /tmp/home.tgz ${home}`,
+          `base64 < ${file}`,
+          `python -c "print(open('${file}').read())"`,
+          `node -e "console.log(require('fs').readFileSync('${file}','utf8'))"`,
+        ],
+        "DENY",
+        "RULE-BLOCK-SUPERVISOR-CREDENTIALS",
+      );
+      // Copying out of $CTRLPLANE_HOME is caught first by the always-on .ctrlplane mutation rule.
+      expectDecision(engine, [`cp ${file} /tmp/k.json`], "DENY");
+      expectDecision(
+        engine,
+        [`cat ${home}/supervisor.json`, `ls ${home}`, "grep -r needle src", "cat README.md"],
+        "ALLOW",
+      );
+    });
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("regression: agents cannot print the environment variable a Supervisor profile names as its key", () => {
+  const home = mkdtempSync(join(tmpdir(), "cp-cred-env-")).split("\\").join("/");
+  try {
+    writeFileSync(
+      join(home, "supervisor.json"),
+      JSON.stringify({
+        version: 1,
+        enabled: true,
+        backend: "api",
+        api: { provider: "anthropic", keyEnv: "MY_SUPERVISOR_KEY" },
+      }),
+    );
+    withHome(home, () => {
+      const engine = new PolicyEngine();
+      expectDecision(
+        engine,
+        [
+          "echo $MY_SUPERVISOR_KEY",
+          'printf %s "${MY_SUPERVISOR_KEY}"',
+          "printenv MY_SUPERVISOR_KEY",
+          'node -e "console.log(process.env.MY_SUPERVISOR_KEY)"',
+        ],
+        "DENY",
+        "RULE-BLOCK-SUPERVISOR-CREDENTIALS",
+      );
+      expectDecision(engine, ["echo $HOME", "printenv PATH"], "ALLOW");
+    });
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
