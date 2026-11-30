@@ -119,6 +119,8 @@ function thresholds(text: string): Array<{ n: number; dir: Direction }> {
   const re = /\d+(?:\.\d+)?/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text))) {
+    // D-15, I-46, P-3 and #37 name a decision, issue, pitfall or ticket; retargeting one is not a changed threshold.
+    if (/(?:^|[^A-Za-z0-9])[DIP]-$|#$/.test(text.slice(Math.max(0, m.index - 3), m.index))) continue;
     const before = text.slice(Math.max(0, m.index - 24), m.index).toLowerCase();
     const after = text.slice(m.index + m[0].length, m.index + m[0].length + 40).toLowerCase();
     const dir: Direction =
