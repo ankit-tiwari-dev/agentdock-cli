@@ -11,7 +11,7 @@ import {
 export const CLAUDE_HOOK_EVENTS: HookEventSpec[] = [
   { event: "PreToolUse", matcher: "*", timeoutSeconds: 15 },
   { event: "PostToolUse", matcher: "*", timeoutSeconds: 15 },
-  { event: "UserPromptSubmit", timeoutSeconds: 15 },
+  { event: "UserPromptSubmit", timeoutSeconds: 120 },
   { event: "Stop", timeoutSeconds: 120 },
   { event: "SubagentStop", timeoutSeconds: 120 },
   { event: "SessionStart", timeoutSeconds: 30 },

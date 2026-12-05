@@ -10,6 +10,7 @@ import {
 import { CRASH_HINT, recordCrashWhilePaused, safeMessage } from "./hook-crash.ts";
 import { findProjectRoot } from "../../../daemon/src/lock.ts";
 import { CONTEXT_EVENTS } from "../../../core/src/index.ts";
+import type { PromptSupervision } from "./hook-supervisor.ts";
 
 export interface HookRunOptions {
   agent?: string;
@@ -21,6 +22,8 @@ export interface HookRunOptions {
   dispatch?: typeof dispatchHook;
   /** Holds a Claude Code prompt until a Supervisor is chosen (D-25); the real hook passes one, tests may not. */
   setupGate?: () => string | null | Promise<string | null>;
+  /** Layer 2 for a prompt Layer 1 let through (D-25); the real hook passes one, tests may not. */
+  supervise?: (payload: AgentHookPayload, projectRoot: string) => Promise<PromptSupervision>;
 }
 
 const NESTED_DENY =
@@ -103,6 +106,24 @@ export async function runHook(
     return onCrash(err, { payload, raw, projectRoot: projectRoot ?? startRoot, eventName, paused });
   }
 
+  let supervised: PromptSupervision = {};
+  if (options.supervise && payload.hookEventName === "UserPromptSubmit" && verdict.decision !== "DENY") {
+    try {
+      supervised = await options.supervise(payload, projectRoot);
+    } catch (err) {
+      supervised = {
+        systemMessage: `[ctrlplane] The Supervisor failed (${safeMessage(err)}), so your prompt went to the agent as you wrote it.`,
+      };
+    }
+    if (supervised.block)
+      return formatHookOutput(payload, {
+        decision: "DENY",
+        exitCode: 0,
+        stderrMessage: supervised.block,
+        latencyMs: 0,
+      });
+  }
+
   let extraContext: string | undefined;
   if (
     options.contextProvider &&
@@ -115,7 +136,22 @@ export async function runHook(
     }
   }
 
-  return formatHookOutput(payload, verdict, extraContext);
+  const context = [extraContext, supervised.context].filter(Boolean).join("\n\n") || undefined;
+  return withSystemMessage(formatHookOutput(payload, verdict, context), supervised.systemMessage);
+}
+
+/** Adds a note for the developer to a hook answer, keeping whatever the answer already says to the agent. */
+export function withSystemMessage(out: HookProcessOutput, message: string | undefined): HookProcessOutput {
+  if (!message || out.exitCode !== 0) return out;
+  let body: Record<string, unknown> = {};
+  if (out.stdout) {
+    try {
+      body = JSON.parse(out.stdout) as Record<string, unknown>;
+    } catch {
+      return out;
+    }
+  }
+  return { ...out, stdout: JSON.stringify({ ...body, systemMessage: message }) };
 }
 
 /**
@@ -204,6 +240,8 @@ export async function handleHookCommand(eventName: string, args: string[] = []):
   const out = await runHook(eventName, stdinPayload, {
     agent,
     setupGate: async () => (await import("../../../supervisor/src/setup-gate.ts")).setupGateMessage({ ci: isCiMode() }),
+    supervise: async (payload, root) =>
+      (await import("./hook-supervisor.ts")).superviseUserPrompt(payload, root, { ci: isCiMode() }),
     contextProvider: async (payload, root) =>
       (await import("../../../context/src/hook-context.ts")).contextForHook(payload, root),
   });

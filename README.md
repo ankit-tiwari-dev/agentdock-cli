@@ -171,6 +171,16 @@ ctrlplane supervisor setup --provider openai --model gpt-5 --api-key-env MY_OPEN
 
 Until you choose, your first prompt in Claude Code is held with `ctrlplane supervisor setup`. The settings live in `$CTRLPLANE_HOME/supervisor.json` and hold no secret. A Claude Code Supervisor runs with no tools, no MCP servers, no settings and no hooks, from an empty folder (`npm run check:supervisor-isolation` proves it against your installed `claude`). Every call, by either backend, is recorded in `audit.db` with its model, outcome and duration, never its key.
 
+#### Refining a task
+
+With a Supervisor chosen, the first prompt of a Claude Code session, and any prompt that starts with `task:`, goes to the Supervisor before the agent sees it (`--refine first-prompt|task-prefix|off`). It reads your prompt and the decisions your project has written down (`CLAUDE.md`, `AGENTS.md`, `CONSTRAINTS.md`, `docs/ARCHITECTURE.md`, the newest `docs/DECISIONS.md`, `.ctrlplane/spec.md`), redacted, and answers one of three ways:
+
+- **Nothing to decide** (a question, a small clear fix): your prompt goes straight to the agent.
+- **Questions:** up to four decisions that are yours, not the agent's. Reply with your answers, `skip` to send your prompt as it was, or `cancel`.
+- **A draft spec:** goal, scope, the decisions to keep and when it is done. Reply `go` to send it to the agent, describe what to change, `skip` or `cancel`.
+
+After three replies the Supervisor must give a draft. If it fails, times out or has no key, your prompt goes to the agent as you wrote it, with a note. Nothing is refined in CI. The refiner can take up to 90 seconds, so the prompt hook waits up to 120: run `ctrlplane init` again in a project set up earlier to get the longer timeout.
+
 ## Development
 
 ```bash
