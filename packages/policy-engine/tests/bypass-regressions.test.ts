@@ -795,6 +795,24 @@ test("regression: a recursive read through $(...) or backticks, or of a leftover
   }
 });
 
+test("regression: a glob that matches only a leftover temp key file is denied too", () => {
+  const home = mkdtempSync(join(tmpdir(), "cp-cred-glob-")).split("\\").join("/");
+  try {
+    withHome(home, () => {
+      const engine = new PolicyEngine();
+      expectDecision(
+        engine,
+        [`cat ${home}/*.tmp`, `cat ${home}/*.json.*`, `head -c 999 ${home}/*.[0-9]*.tmp`],
+        "DENY",
+        "RULE-BLOCK-SUPERVISOR-CREDENTIALS",
+      );
+      expectDecision(engine, ["cat src/*.tmp", "cat ./*.json.*"], "ALLOW");
+    });
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("regression: agents cannot print the environment variable a Supervisor profile names as its key", () => {
   const home = mkdtempSync(join(tmpdir(), "cp-cred-env-")).split("\\").join("/");
   try {
@@ -825,4 +843,35 @@ test("regression: agents cannot print the environment variable a Supervisor prof
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
+});
+
+test("regression: a deny later in the catalog is not hidden by an earlier ask in the same command", () => {
+  const engine = new PolicyEngine(BUILTIN_RULES);
+  expectDecision(
+    engine,
+    [
+      "git branch -D old && gh pr edit 1 --add-label exception-approved",
+      "git stash drop; gh pr edit 1 --add-label exception-approved",
+    ],
+    "DENY",
+    "RULE-BLOCK-SELF-SIGNOFF",
+  );
+});
+
+test("an ask reports every ask rule the command matched, so none can be approved on another's account", () => {
+  const engine = new PolicyEngine(BUILTIN_RULES);
+  const res = bash(engine, "git branch -D old && sudo ls");
+  assert.equal(res.decision, "REQUIRE_MANUAL_APPROVAL");
+  assert.equal(res.matchedRuleId, res.askRuleIds?.[0], "the first ask stays the matched rule");
+  assert.deepEqual([...(res.askRuleIds ?? [])].sort(), ["RULE-ASK-SUDO", "RULE-GIT-DISCARD-WORK"]);
+  assert.equal(bash(engine, "ls").askRuleIds, undefined);
+});
+
+test("regression: approving a call with two asks shows the developer both reasons", () => {
+  const engine = new PolicyEngine(BUILTIN_RULES);
+  const res = bash(engine, "sudo ls && git stash drop");
+  assert.equal(res.decision, "REQUIRE_MANUAL_APPROVAL");
+  assert.match(res.reason, /Privileged command needs developer approval/);
+  assert.match(res.reason, /discards work/);
+  assert.equal(bash(engine, "sudo ls").reason.includes("\n"), false, "a single ask keeps its one reason");
 });

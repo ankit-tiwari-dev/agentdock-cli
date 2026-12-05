@@ -873,6 +873,8 @@ export function isFileOrItsTemp(p: string, file: string, projectRoot: string): b
 export function shellReachesFile(subCommands: string[], projectRoot: string, file: string): string | null {
   const target = comparablePath(file, projectRoot);
   const sample = resolveShellPath(file, projectRoot);
+  // A glob such as `*.tmp` can reach the temp file a crash left beside the file without matching the file itself.
+  const samples = [sample, `${sample}.0.tmp`];
   let cwd = "";
   const vars = new Map<string, string>();
   for (const sub of subCommands) {
@@ -899,7 +901,7 @@ export function shellReachesFile(subCommands: string[], projectRoot: string, fil
       for (const word of words) {
         for (const expanded of expandBraces(word)) {
           const p = resolveShellPath(expanded, projectRoot, cwd, vars);
-          if (isFileOrItsTemp(p, file, projectRoot) || globMayReach(p, [sample])) return sub;
+          if (isFileOrItsTemp(p, file, projectRoot) || globMayReach(p, samples)) return sub;
           if (recursive && isInside(file, p, projectRoot)) return sub;
         }
         if (recursive && substitutionMayReach(word, file, projectRoot, cwd, vars)) return sub;
