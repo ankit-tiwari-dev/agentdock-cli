@@ -489,6 +489,13 @@ Covers ISSUE.md I-11 (the verification report always says lint passed): lint now
 - **Fix:** `thresholds()` skips a number that is part of a `D-`, `I-` or `P-` reference or a `#` ticket number. Real numbers in the same row are still compared. The same file as AgentDock's (its I-31).
 - **Verification:** `regression: a decision, issue or pitfall reference in a rule row is an ID, not a threshold` in `scripts/tests/floor-guard.test.ts` failed with `threshold-changed` before the fix and passes after; a loosened percentage in the same row still fails.
 
+## I-70 · FIXED · An ask earlier in the catalog hid a deny later in the same command
+
+- **Symptoms:** `gh pr edit 1 --add-label exception-approved` is denied by the always-on `RULE-BLOCK-SELF-SIGNOFF`, but `git branch -D old && gh pr edit 1 --add-label exception-approved` only asked, with the reason "this git command discards work". A developer approving that also let an agent sign off its own CONSTRAINTS.md exception. `git stash drop; gh pr edit 1 --add-label exception-approved` asked the same way. A call with two asks, such as `sudo ls && git stash drop`, showed only the first reason, so approving it also approved discarding work the developer was never told about.
+- **Root cause:** `PolicyEngine.evaluate()` in `packages/policy-engine/src/evaluator.ts` returned on the first rule whose action was an ask or a deny, so the catalog order decided which one a chained command got.
+- **Fix:** every rule runs; the strictest match wins and a deny stops the scan. An ask now reports every ask rule it matched in `askRuleIds`, so a Supervisor can only judge a call whose asks are all delegable (D-25), and its reason lists every one of them.
+- **Verification:** `regression: a deny later in the catalog is not hidden by an earlier ask in the same command` in `packages/policy-engine/tests/bypass-regressions.test.ts` got `REQUIRE_MANUAL_APPROVAL` from `RULE-GIT-DISCARD-WORK` before the fix and `DENY` from `RULE-BLOCK-SELF-SIGNOFF` after; `regression: approving a call with two asks shows the developer both reasons` failed before its fix; a third test checks `askRuleIds`.
+
 ## I-71 · FIXED · A provider redirect could carry the Supervisor's API key to another host
 
 - **Symptoms:** a provider URL that answered with a redirect sent the request on to the new host with its `x-api-key` or `x-goog-api-key` header.
