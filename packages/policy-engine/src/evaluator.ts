@@ -114,6 +114,9 @@ export class PolicyEngine {
 
     const observed: NonNullable<PolicyEvaluationResult["observed"]> = [];
     const instructions: Verdict[] = [];
+    // Every rule runs: a deny later in the list must not hide behind an earlier ask in the same command.
+    let blocking: Verdict | undefined;
+    const askRuleIds: string[] = [];
 
     // The agent is already continuing because a Stop hook blocked it once; blocking again would loop.
     const stopLoop = !!context.stopHookActive && (ctx.event === "Stop" || ctx.event === "SubagentStop");
@@ -143,11 +146,19 @@ export class PolicyEngine {
         instructions.push({ decision, rule, reason: hit.message });
         continue;
       }
+      if (decision === "REQUIRE_MANUAL_APPROVAL") askRuleIds.push(rule.id);
+      if (!blocking || SEVERITY[decision] > SEVERITY[blocking.decision])
+        blocking = { decision, rule, reason: hit.message };
+      if (decision === "DENY") break;
+    }
+
+    if (blocking) {
       return {
-        decision,
-        matchedRuleId: rule.id,
-        reason: hit.message,
-        steeringInstruction: rule.message,
+        decision: blocking.decision,
+        matchedRuleId: blocking.rule.id,
+        reason: blocking.reason,
+        steeringInstruction: blocking.rule.message,
+        askRuleIds: blocking.decision === "REQUIRE_MANUAL_APPROVAL" ? askRuleIds : undefined,
         observed: observed.length ? observed : undefined,
         latencyMs: performance.now() - startTime,
       };
