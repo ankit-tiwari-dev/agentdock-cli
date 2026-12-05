@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { createServer, type IncomingMessage } from "node:http";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -314,4 +315,19 @@ test("regression: no API key reaches audit.db, whatever the provider echoes", as
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("regression: a provider that never answers still times out when nothing else keeps the process alive", () => {
+  const api = new URL("../src/api.ts", import.meta.url).href;
+  const script = `
+    import { runApiSupervisor } from ${JSON.stringify(api)};
+    const hang = (_url, init) => new Promise((_resolve, reject) => {
+      init.signal.addEventListener("abort", () => reject(init.signal.reason));
+    });
+    const req = { checkpoint: "judge", model: "m", systemPrompt: "s", input: { text: "x" }, schema: {}, budgetMs: 100 };
+    const res = await runApiSupervisor(req, { provider: "anthropic", model: "m", key: "k" }, hang);
+    process.stdout.write(res.status);
+  `;
+  const out = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8", timeout: 10_000 });
+  assert.equal(out.stdout, "timeout", out.stderr);
 });

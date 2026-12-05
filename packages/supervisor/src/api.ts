@@ -140,9 +140,28 @@ export async function runApiSupervisor(
   const started = Date.now();
   const done = (reading: HarnessReading): SupervisorResult => ({ ...reading, durationMs: Date.now() - started });
   const { url, init } = buildApiRequest(target, { ...request, input: request.input.text });
+  // A plain timer, not AbortSignal.timeout(): that one does not keep the process alive while it waits.
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(new DOMException("timed out", "TimeoutError")), request.budgetMs);
+  try {
+    return await ask(fetchImpl, url, init, abort.signal, request, target, done);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function ask(
+  fetchImpl: FetchLike,
+  url: string,
+  init: RequestInit,
+  signal: AbortSignal,
+  request: SupervisorRequest,
+  target: ApiTarget,
+  done: (reading: HarnessReading) => SupervisorResult,
+): Promise<SupervisorResult> {
   let response: Response;
   try {
-    response = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(request.budgetMs) });
+    response = await fetchImpl(url, { ...init, signal });
   } catch (err) {
     const e = err as Error;
     if (e.name === "TimeoutError" || e.name === "AbortError")
