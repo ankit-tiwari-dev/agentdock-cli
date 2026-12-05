@@ -4,7 +4,7 @@ import { specPath } from "../../core/src/index.ts";
 import type { InputSection } from "./input.ts";
 
 /** What the Supervisor reads about a project: the files where its decisions are written down. */
-export const PROJECT_FILES: readonly { path: string; title: string; maxBytes: number; keep: "head" | "tail" }[] = [
+const PROJECT_FILES: readonly { path: string; title: string; maxBytes: number; keep: "head" | "tail" }[] = [
   { path: "CLAUDE.md", title: "Project rules (CLAUDE.md)", maxBytes: 12_000, keep: "head" },
   { path: "AGENTS.md", title: "Project rules (AGENTS.md)", maxBytes: 8_000, keep: "head" },
   { path: "CONSTRAINTS.md", title: "Quality bar (CONSTRAINTS.md)", maxBytes: 8_000, keep: "head" },
