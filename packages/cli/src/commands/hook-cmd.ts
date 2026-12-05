@@ -10,7 +10,7 @@ import {
 import { CRASH_HINT, recordCrashWhilePaused, safeMessage } from "./hook-crash.ts";
 import { findProjectRoot } from "../../../daemon/src/lock.ts";
 import { CONTEXT_EVENTS } from "../../../core/src/index.ts";
-import type { PromptSupervision, ToolSupervision } from "./hook-supervisor.ts";
+import type { PromptSupervision, StopSupervision, ToolSupervision } from "./hook-supervisor.ts";
 import { needsToolSupervision } from "./tool-supervision-gate.ts";
 
 export interface HookRunOptions {
@@ -31,6 +31,12 @@ export interface HookRunOptions {
     projectRoot: string,
     verdict: HookVerdictResponse,
   ) => Promise<ToolSupervision>;
+  /** Layer 2 when Claude Code stops (D-30); the real hook passes one, tests may not. */
+  superviseStop?: (
+    payload: AgentHookPayload,
+    projectRoot: string,
+    verdict: HookVerdictResponse,
+  ) => Promise<StopSupervision>;
 }
 
 /** Turns what Layer 2 decided about a tool call into the hook answer; nothing decided keeps Layer 1's answer. */
@@ -170,6 +176,26 @@ export async function runHook(
     if (out) return out;
   }
 
+  let stopNote: string | undefined;
+  if (options.superviseStop && payload.hookEventName === "Stop" && payload.agent === "claude-code") {
+    let supervisedStop: StopSupervision;
+    try {
+      supervisedStop = await options.superviseStop(payload, projectRoot, verdict);
+    } catch (err) {
+      supervisedStop = {
+        systemMessage: `[ctrlplane] The Supervisor failed (${safeMessage(err)}), so the agent stopped unchecked.`,
+      };
+    }
+    if (supervisedStop.block)
+      return formatHookOutput(payload, {
+        decision: "DENY",
+        exitCode: 2,
+        stderrMessage: supervisedStop.block,
+        latencyMs: 0,
+      });
+    stopNote = supervisedStop.systemMessage;
+  }
+
   let extraContext: string | undefined;
   if (
     options.contextProvider &&
@@ -183,7 +209,8 @@ export async function runHook(
   }
 
   const context = [extraContext, supervised.context].filter(Boolean).join("\n\n") || undefined;
-  return withSystemMessage(formatHookOutput(payload, verdict, context), supervised.systemMessage);
+  const note = [supervised.systemMessage, stopNote].filter(Boolean).join("\n\n") || undefined;
+  return withSystemMessage(formatHookOutput(payload, verdict, context), note);
 }
 
 /** Adds a note for the developer to a hook answer, keeping whatever the answer already says to the agent. */
@@ -197,7 +224,9 @@ export function withSystemMessage(out: HookProcessOutput, message: string | unde
       return out;
     }
   }
-  return { ...out, stdout: JSON.stringify({ ...body, systemMessage: message }) };
+  // A note Layer 1 already gave the developer is kept, not replaced.
+  const earlier = typeof body.systemMessage === "string" ? `${body.systemMessage}\n\n` : "";
+  return { ...out, stdout: JSON.stringify({ ...body, systemMessage: earlier + message }) };
 }
 
 /**
@@ -289,6 +318,8 @@ export async function handleHookCommand(eventName: string, args: string[] = []):
     setupGate: async () => (await import("../../../supervisor/src/setup-gate.ts")).setupGateMessage({ ci: isCiMode() }),
     supervise: async (payload, root) =>
       (await import("./hook-supervisor.ts")).superviseUserPrompt(payload, root, { ci: isCiMode() }),
+    superviseStop: async (payload, root, verdict) =>
+      (await import("./hook-supervisor.ts")).superviseStop(payload, root, verdict, { ci: isCiMode() }),
     superviseTool: async (payload, root, verdict) =>
       (await import("./hook-supervisor.ts")).supervisePreToolUse(payload, root, verdict, { ci: isCiMode() }),
     contextProvider: async (payload, root) =>

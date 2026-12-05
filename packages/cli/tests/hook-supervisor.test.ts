@@ -185,6 +185,10 @@ test("the refiner end to end: questions, a reply, a draft and go, saved per sess
           ["refiner", "ok", "questions"],
         ],
       );
+      assert.deepEqual(
+        storage.listContextEntries("refined_spec", { sessionId: "sess-1" }).map((e) => e.body),
+        ["## Goal\nCSV export"],
+      );
     } finally {
       storage.close();
     }
