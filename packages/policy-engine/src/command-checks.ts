@@ -827,14 +827,48 @@ export function runsDecodedText(command: string): string | null {
   return null;
 }
 
+function substitutionMayReach(
+  word: string,
+  file: string,
+  projectRoot: string,
+  cwd: string,
+  vars: Map<string, string>,
+): boolean {
+  const folder = posix.dirname(file.split("\\").join("/"));
+  for (const body of substitutionBodies(word)) {
+    for (const parsed of commandVariants(body)) {
+      for (const w of parsed.args) {
+        if (substitutionMayReach(w, file, projectRoot, cwd, vars)) return true;
+        const p = resolveShellPath(w, projectRoot, cwd, vars);
+        if (
+          !isInside(p, projectRoot, projectRoot) ||
+          isInside(file, p, projectRoot) ||
+          isInside(p, folder, projectRoot)
+        )
+          return true;
+      }
+    }
+  }
+  return false;
+}
+
 const RECURSIVE_BINS = new Set(["rg", "ag", "tar", "zip", "7z", "rsync", "find", "du", "fd"]);
 // These change or remove files under a folder without printing what is in them, so `-r` on an ancestor is not a read.
 const NON_READING_BINS = new Set(["rm", "rmdir", "chmod", "chown", "chgrp", "touch", "mkdir"]);
 
+/** `p` is `file`, or a sibling that starts with its name, like the `credentials.json.<pid>.tmp` a crash can leave. */
+export function isFileOrItsTemp(p: string, file: string, projectRoot: string): boolean {
+  return (
+    isInside(p, file, projectRoot) || comparablePath(p, projectRoot).startsWith(`${comparablePath(file, projectRoot)}.`)
+  );
+}
+
 /**
  * The first sub-command that reads, copies or searches `file`: it names the file (or a glob that may reach it),
  * embeds its path in a script (`python -c "open('…')"`), or reads a folder that holds it recursively. Paths are
- * resolved as {@link resolveShellPath} does, after the `cd`s and assignments before them.
+ * resolved as {@link resolveShellPath} does, after the `cd`s and assignments before them. A recursive reader whose
+ * argument is a `$(...)` or backtick substitution is treated as reaching the file when a word inside it points
+ * outside the project, at the file's folder, or above it: the shell's answer cannot be known here.
  */
 export function shellReachesFile(subCommands: string[], projectRoot: string, file: string): string | null {
   const target = comparablePath(file, projectRoot);
@@ -865,9 +899,10 @@ export function shellReachesFile(subCommands: string[], projectRoot: string, fil
       for (const word of words) {
         for (const expanded of expandBraces(word)) {
           const p = resolveShellPath(expanded, projectRoot, cwd, vars);
-          if (isInside(p, file, projectRoot) || globMayReach(p, [sample])) return sub;
+          if (isFileOrItsTemp(p, file, projectRoot) || globMayReach(p, [sample])) return sub;
           if (recursive && isInside(file, p, projectRoot)) return sub;
         }
+        if (recursive && substitutionMayReach(word, file, projectRoot, cwd, vars)) return sub;
       }
     }
   }

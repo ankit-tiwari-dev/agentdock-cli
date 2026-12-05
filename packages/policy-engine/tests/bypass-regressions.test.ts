@@ -762,6 +762,39 @@ test("regression: removing or chmod-ing a folder above the credentials file is n
   }
 });
 
+test("regression: a recursive read through $(...) or backticks, or of a leftover temp key file, is denied", () => {
+  const home = mkdtempSync(join(tmpdir(), "cp-cred-sub-")).split("\\").join("/");
+  try {
+    withHome(home, () => {
+      const engine = new PolicyEngine();
+      const up = `${home}/..`;
+      expectDecision(
+        engine,
+        [
+          `grep -r sk- $(echo ${up})`,
+          `grep -r sk- "$(dirname ${home}/x)"`,
+          `grep -r sk- \`echo ${up}\``,
+          `rg sk- $(echo $(echo ${up}))`,
+          `cd ${up} && grep -r sk- $(pwd)`,
+          `head -c 999 ${home}/credentials.json.4242.tmp`,
+        ],
+        "DENY",
+        "RULE-BLOCK-SUPERVISOR-CREDENTIALS",
+      );
+      const res = engine.evaluate({
+        event: "PreToolUse",
+        toolName: "Read",
+        toolInput: { file_path: `${home}/credentials.json.4242.tmp` },
+        projectRoot: ROOT,
+      });
+      assert.equal(res.matchedRuleId, "RULE-BLOCK-SUPERVISOR-CREDENTIALS");
+      expectDecision(engine, ["grep -rn needle $(git ls-files src)", "rg needle $(echo src)"], "ALLOW");
+    });
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("regression: agents cannot print the environment variable a Supervisor profile names as its key", () => {
   const home = mkdtempSync(join(tmpdir(), "cp-cred-env-")).split("\\").join("/");
   try {
