@@ -31,6 +31,8 @@ export function buildApiRequest(
 ): { url: string; init: RequestInit } {
   const json = (headers: Record<string, string>, body: unknown): RequestInit => ({
     method: "POST",
+    // fetch keeps x-api-key and x-goog-api-key on a redirect to another host, so a redirect is refused.
+    redirect: "error",
     headers: { "content-type": "application/json", ...headers },
     body: JSON.stringify(body),
   });
