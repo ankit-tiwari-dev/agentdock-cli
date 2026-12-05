@@ -70,6 +70,16 @@ const REDACTION_PATTERNS: Array<{
     replacement: () => `[REDACTED_SECRET:OPENAI_KEY]`,
   },
   {
+    category: "GROQ_KEY",
+    regex: /(?<![A-Za-z0-9_])gsk_[a-zA-Z0-9]{40,}/g,
+    replacement: () => `[REDACTED_SECRET:GROQ_KEY]`,
+  },
+  {
+    category: "XAI_KEY",
+    regex: /(?<![A-Za-z0-9])xai-[a-zA-Z0-9]{60,}/g,
+    replacement: () => `[REDACTED_SECRET:XAI_KEY]`,
+  },
+  {
     category: "STRIPE_KEY",
     regex: /(?<![A-Za-z0-9])[sr]k_live_[a-zA-Z0-9]{16,}/g,
     replacement: () => `[REDACTED_SECRET:STRIPE_KEY]`,

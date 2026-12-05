@@ -126,6 +126,84 @@ export function isForcePush(sub: string): boolean {
   return rest.some((x) => !x.startsWith("-") && x.startsWith("+") && x.length > 1);
 }
 
+const JS_GLOBAL_FLAGS = new Set(["-g", "--global", "--location=global"]);
+// For pip and uv these install outside the project; for npm `--prefix` is a project folder instead.
+const PY_GLOBAL_FLAGS = new Set(["--user", "--system", "--root", "--target", "--prefix"]);
+// Flags whose next word is a file, not a package: `pip install -r requirements.txt`, `-c constraints.txt`, `-e .`.
+const FILE_VALUE_FLAGS = new Set(["-r", "--requirement", "-c", "--constraint", "-e", "--editable"]);
+// npm, pnpm, yarn and bun flags whose next word names the project folder or workspace, not a package.
+const JS_FOLDER_FLAGS = new Set(["--prefix", "-C", "--dir", "--cwd", "--filter", "-F"]);
+const JS_ADD_VERBS: Record<string, readonly string[]> = {
+  npm: ["install", "i", "in", "add"],
+  pnpm: ["install", "i", "in", "add"],
+  bun: ["install", "i", "in", "add"],
+  yarn: ["add"],
+};
+
+/** The packages named after `at`: words that are not flags, a flag's file, or a local path. */
+function namedPackages(t: string[], at: number, valueFlags: ReadonlySet<string> = FILE_VALUE_FLAGS): string[] {
+  const names: string[] = [];
+  for (let i = at; i < t.length; i++) {
+    const word = t[i];
+    if (valueFlags.has(word)) {
+      i++;
+      continue;
+    }
+    if (word.startsWith("-") || word === "." || /^(\.{1,2}[\\/]|[\\/~]|[A-Za-z]:[\\/]|file:)/.test(word)) continue;
+    names.push(word);
+  }
+  return names;
+}
+
+/**
+ * The packages a command adds to the project, or none: `npm install zod`, `pip install requests`, `cargo add
+ * serde`. Restoring what the lockfile already lists (`npm install`, `npm ci`, `pip install -r`) adds nothing, and
+ * a global install is the job of RULE-PKG-GLOBAL-INSTALL.
+ */
+export function addedDependencies(sub: string): string[] {
+  for (const variant of argvVariants(sub)) {
+    const t = variant[0] === "corepack" ? variant.slice(1) : variant;
+    const js = jsAddedDependencies(t);
+    if (js) {
+      if (js.length) return js;
+      continue;
+    }
+    if (t.some((w) => PY_GLOBAL_FLAGS.has(w))) continue;
+    const [bin, verb, third] = t;
+    let at = -1;
+    if (["pip", "pip3"].includes(bin) && verb === "install") at = 2;
+    else if (
+      /^python(3(\.\d+)?)?$/.test(bin ?? "") &&
+      verb === "-m" &&
+      ["pip", "pip3"].includes(third) &&
+      t[3] === "install"
+    )
+      at = 4;
+    else if (bin === "uv" && verb === "pip" && third === "install") at = 3;
+    else if (["uv", "poetry", "cargo"].includes(bin) && verb === "add") at = 2;
+    else if (bin === "go" && verb === "get") at = 2;
+    else if (bin === "composer" && verb === "require") at = 2;
+    else if (bin === "dotnet" && verb === "add" && third === "package") at = 3;
+    if (at === -1) continue;
+    const names = namedPackages(t, at);
+    if (names.length) return names;
+  }
+  return [];
+}
+
+/** For npm, pnpm, yarn and bun: the packages added, with the verb found after any leading flags; null for other tools. */
+function jsAddedDependencies(t: string[]): string[] | null {
+  const verbs = JS_ADD_VERBS[t[0] ?? ""];
+  if (!verbs) return null;
+  if (t.some((w) => JS_GLOBAL_FLAGS.has(w))) return [];
+  for (let i = 1; i < t.length; i++) {
+    if (JS_FOLDER_FLAGS.has(t[i])) i++;
+    else if (!t[i].startsWith("-"))
+      return verbs.includes(t[i]) ? namedPackages(t, i + 1, new Set([...FILE_VALUE_FLAGS, ...JS_FOLDER_FLAGS])) : [];
+  }
+  return [];
+}
+
 export function gitSubcommand(sub: string): { verb: string; args: string[] } | null {
   const t = argv(sub);
   if (t[0] !== "git") return null;
@@ -822,6 +900,90 @@ export function runsDecodedText(command: string): string | null {
       if (!code) continue;
       if (code.stdin && seg.pipedFrom.some(isDecoder)) return seg.text;
       if (code.words.some(holdsDecodedOutput)) return seg.text;
+    }
+  }
+  return null;
+}
+
+function substitutionMayReach(
+  word: string,
+  file: string,
+  projectRoot: string,
+  cwd: string,
+  vars: Map<string, string>,
+): boolean {
+  const folder = posix.dirname(file.split("\\").join("/"));
+  for (const body of substitutionBodies(word)) {
+    for (const parsed of commandVariants(body)) {
+      for (const w of parsed.args) {
+        if (substitutionMayReach(w, file, projectRoot, cwd, vars)) return true;
+        const p = resolveShellPath(w, projectRoot, cwd, vars);
+        if (
+          !isInside(p, projectRoot, projectRoot) ||
+          isInside(file, p, projectRoot) ||
+          isInside(p, folder, projectRoot)
+        )
+          return true;
+      }
+    }
+  }
+  return false;
+}
+
+const RECURSIVE_BINS = new Set(["rg", "ag", "tar", "zip", "7z", "rsync", "find", "du", "fd"]);
+// These change or remove files under a folder without printing what is in them, so `-r` on an ancestor is not a read.
+const NON_READING_BINS = new Set(["rm", "rmdir", "chmod", "chown", "chgrp", "touch", "mkdir"]);
+
+/** `p` is `file`, or a sibling that starts with its name, like the `credentials.json.<pid>.tmp` a crash can leave. */
+export function isFileOrItsTemp(p: string, file: string, projectRoot: string): boolean {
+  return (
+    isInside(p, file, projectRoot) || comparablePath(p, projectRoot).startsWith(`${comparablePath(file, projectRoot)}.`)
+  );
+}
+
+/**
+ * The first sub-command that reads, copies or searches `file`: it names the file (or a glob that may reach it),
+ * embeds its path in a script (`python -c "open('…')"`), or reads a folder that holds it recursively. Paths are
+ * resolved as {@link resolveShellPath} does, after the `cd`s and assignments before them. A recursive reader whose
+ * argument is a `$(...)` or backtick substitution is treated as reaching the file when a word inside it points
+ * outside the project, at the file's folder, or above it: the shell's answer cannot be known here.
+ */
+export function shellReachesFile(subCommands: string[], projectRoot: string, file: string): string | null {
+  const target = comparablePath(file, projectRoot);
+  const sample = resolveShellPath(file, projectRoot);
+  // A glob such as `*.tmp` can reach the temp file a crash left beside the file without matching the file itself.
+  const samples = [sample, `${sample}.0.tmp`];
+  let cwd = "";
+  const vars = new Map<string, string>();
+  for (const sub of subCommands) {
+    const flat = sub.split("\\").join("/");
+    if ((CASE_INSENSITIVE_FS ? flat.toLowerCase() : flat).includes(target)) return sub;
+    const assign = shellAssignment(sub);
+    if (assign) {
+      vars.set(assign.name, assign.value);
+      continue;
+    }
+    const cd = cdTarget(sub);
+    if (cd !== null) {
+      cwd = resolveShellPath(cd, projectRoot, cwd, vars);
+      if (cwd === ".") cwd = "";
+      continue;
+    }
+    for (const parsed of commandVariants(sub)) {
+      const args = peelCommand(parsed.args).args;
+      if (args.length === 0) continue;
+      const recursive =
+        !NON_READING_BINS.has(args[0]) &&
+        (RECURSIVE_BINS.has(args[0]) || args.some((a) => /^-[a-zA-Z]*[rRa][a-zA-Z]*$/.test(a) || a === "--recursive"));
+      const words = [...args.slice(1), ...parsed.redirects.map((r) => r.target).filter((t): t is string => !!t)];
+      for (const word of words) {
+        for (const expanded of expandBraces(word)) {
+          const p = resolveShellPath(expanded, projectRoot, cwd, vars);
+          if (isFileOrItsTemp(p, file, projectRoot) || globMayReach(p, samples)) return sub;
+          if (recursive && isInside(file, p, projectRoot)) return sub;
+        }
+        if (recursive && substitutionMayReach(word, file, projectRoot, cwd, vars)) return sub;
+      }
     }
   }
   return null;

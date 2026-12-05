@@ -57,3 +57,21 @@ export function ctrlplaneHome(env: NodeJS.ProcessEnv = process.env, home: string
 /** The error a relative `CTRLPLANE_HOME` raises. */
 export const RELATIVE_HOME_MESSAGE =
   "CTRLPLANE_HOME must be an absolute path; a relative one would point inside the current folder. Unset it or give a full path.";
+
+/** Who supervises (D-25): harness or API provider, models, delegable rules. Never a secret. */
+export function supervisorProfilePath(home: string = ctrlplaneHome()): string {
+  return join(home, "supervisor.json");
+}
+
+/**
+ * The developer's own API key for an API Supervisor (D-27). It lives only here, outside every project, and an
+ * always-on rule denies agents any access to it.
+ */
+export function supervisorCredentialsPath(home: string = ctrlplaneHome()): string {
+  return join(home, "credentials.json");
+}
+
+/** One nonce file per running Supervisor call (D-25). */
+export function supervisorRunDir(home: string = ctrlplaneHome()): string {
+  return join(home, "run");
+}

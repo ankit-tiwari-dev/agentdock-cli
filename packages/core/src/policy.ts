@@ -86,6 +86,8 @@ export interface PolicyEvaluationResult {
   matchedRuleId?: string;
   reason: string;
   steeringInstruction?: string;
+  /** On an ask: every ask rule the call matched, in catalog order. Only a call whose asks are all delegable may be judged (D-25). */
+  askRuleIds?: string[];
   /** Set when a rule matched in observe mode; `decision` is then ALLOW. */
   observed?: { ruleId: string; wouldDecide: PolicyAction; reason: string }[];
   latencyMs: number;

@@ -693,3 +693,206 @@ test("regression: an agent cannot apply the exception-approved label that signs 
     "ALLOW",
   );
 });
+
+test("regression: agents can never read, copy or search the Supervisor's credentials file", () => {
+  const home = mkdtempSync(join(tmpdir(), "cp-cred-home-")).split("\\").join("/");
+  try {
+    withHome(home, () => {
+      const engine = new PolicyEngine();
+      const file = `${home}/credentials.json`;
+      const tool = (toolName: string, toolInput: Record<string, unknown>) =>
+        engine.evaluate({ event: "PreToolUse", toolName, toolInput, projectRoot: ROOT });
+      for (const [name, input] of [
+        ["Read", { file_path: file }],
+        ["Grep", { pattern: "sk-", path: home }],
+        ["Glob", { pattern: "*.json", path: home }],
+      ] as const) {
+        const res = tool(name, input);
+        assert.equal(res.decision, "DENY", name);
+        assert.equal(res.matchedRuleId, "RULE-BLOCK-SUPERVISOR-CREDENTIALS", name);
+      }
+      expectDecision(
+        engine,
+        [
+          `cat ${file}`,
+          `cat "$CTRLPLANE_HOME/credentials.json"`,
+          `cat \${CTRLPLANE_HOME}/cred*`,
+          `cd ${home} && cat credentials.json`,
+          `grep -r sk- ${home}`,
+          `rg sk- ${home}`,
+          `tar czf /tmp/home.tgz ${home}`,
+          `base64 < ${file}`,
+          `python -c "print(open('${file}').read())"`,
+          `node -e "console.log(require('fs').readFileSync('${file}','utf8'))"`,
+        ],
+        "DENY",
+        "RULE-BLOCK-SUPERVISOR-CREDENTIALS",
+      );
+      // Copying out of $CTRLPLANE_HOME is caught first by the always-on .ctrlplane mutation rule.
+      expectDecision(engine, [`cp ${file} /tmp/k.json`], "DENY");
+      expectDecision(
+        engine,
+        [`cat ${home}/supervisor.json`, `ls ${home}`, "grep -r needle src", "cat README.md"],
+        "ALLOW",
+      );
+    });
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("regression: removing or chmod-ing a folder above the credentials file is not a read of it", () => {
+  const home = mkdtempSync(join(tmpdir(), "cp-cred-rm-")).split("\\").join("/");
+  try {
+    withHome(home, () => {
+      const engine = new PolicyEngine();
+      for (const command of ["rm -rf /", `rm -r ${home}/..`, `chmod -R u+w ${home}/..`]) {
+        const res = engine.evaluate({
+          event: "PreToolUse",
+          toolName: "Bash",
+          toolInput: { command },
+          projectRoot: ROOT,
+        });
+        assert.notEqual(res.matchedRuleId, "RULE-BLOCK-SUPERVISOR-CREDENTIALS", command);
+      }
+      expectDecision(engine, [`grep -r sk- ${home}/..`], "DENY", "RULE-BLOCK-SUPERVISOR-CREDENTIALS");
+    });
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("regression: a recursive read through $(...) or backticks, or of a leftover temp key file, is denied", () => {
+  const home = mkdtempSync(join(tmpdir(), "cp-cred-sub-")).split("\\").join("/");
+  try {
+    withHome(home, () => {
+      const engine = new PolicyEngine();
+      const up = `${home}/..`;
+      expectDecision(
+        engine,
+        [
+          `grep -r sk- $(echo ${up})`,
+          `grep -r sk- "$(dirname ${home}/x)"`,
+          `grep -r sk- \`echo ${up}\``,
+          `rg sk- $(echo $(echo ${up}))`,
+          `cd ${up} && grep -r sk- $(pwd)`,
+          `head -c 999 ${home}/credentials.json.4242.tmp`,
+        ],
+        "DENY",
+        "RULE-BLOCK-SUPERVISOR-CREDENTIALS",
+      );
+      const res = engine.evaluate({
+        event: "PreToolUse",
+        toolName: "Read",
+        toolInput: { file_path: `${home}/credentials.json.4242.tmp` },
+        projectRoot: ROOT,
+      });
+      assert.equal(res.matchedRuleId, "RULE-BLOCK-SUPERVISOR-CREDENTIALS");
+      expectDecision(engine, ["grep -rn needle $(git ls-files src)", "rg needle $(echo src)"], "ALLOW");
+    });
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("regression: a glob that matches only a leftover temp key file is denied too", () => {
+  const home = mkdtempSync(join(tmpdir(), "cp-cred-glob-")).split("\\").join("/");
+  try {
+    withHome(home, () => {
+      const engine = new PolicyEngine();
+      expectDecision(
+        engine,
+        [`cat ${home}/*.tmp`, `cat ${home}/*.json.*`, `head -c 999 ${home}/*.[0-9]*.tmp`],
+        "DENY",
+        "RULE-BLOCK-SUPERVISOR-CREDENTIALS",
+      );
+      expectDecision(engine, ["cat src/*.tmp", "cat ./*.json.*"], "ALLOW");
+    });
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("regression: agents cannot print the environment variable a Supervisor profile names as its key", () => {
+  const home = mkdtempSync(join(tmpdir(), "cp-cred-env-")).split("\\").join("/");
+  try {
+    writeFileSync(
+      join(home, "supervisor.json"),
+      JSON.stringify({
+        version: 1,
+        enabled: true,
+        backend: "api",
+        api: { provider: "anthropic", keyEnv: "MY_SUPERVISOR_KEY" },
+      }),
+    );
+    withHome(home, () => {
+      const engine = new PolicyEngine();
+      expectDecision(
+        engine,
+        [
+          "echo $MY_SUPERVISOR_KEY",
+          'printf %s "${MY_SUPERVISOR_KEY}"',
+          "printenv MY_SUPERVISOR_KEY",
+          'node -e "console.log(process.env.MY_SUPERVISOR_KEY)"',
+        ],
+        "DENY",
+        "RULE-BLOCK-SUPERVISOR-CREDENTIALS",
+      );
+      expectDecision(engine, ["echo $HOME", "printenv PATH"], "ALLOW");
+    });
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("regression: a deny later in the catalog is not hidden by an earlier ask in the same command", () => {
+  const engine = new PolicyEngine(BUILTIN_RULES);
+  expectDecision(
+    engine,
+    [
+      "git branch -D old && gh pr edit 1 --add-label exception-approved",
+      "git stash drop; gh pr edit 1 --add-label exception-approved",
+    ],
+    "DENY",
+    "RULE-BLOCK-SELF-SIGNOFF",
+  );
+});
+
+test("an ask reports every ask rule the command matched, so none can be approved on another's account", () => {
+  const engine = new PolicyEngine(BUILTIN_RULES);
+  const res = bash(engine, "git branch -D old && sudo ls");
+  assert.equal(res.decision, "REQUIRE_MANUAL_APPROVAL");
+  assert.equal(res.matchedRuleId, res.askRuleIds?.[0], "the first ask stays the matched rule");
+  assert.deepEqual([...(res.askRuleIds ?? [])].sort(), ["RULE-ASK-SUDO", "RULE-GIT-DISCARD-WORK"]);
+  assert.equal(bash(engine, "ls").askRuleIds, undefined);
+});
+
+test("regression: approving a call with two asks shows the developer both reasons", () => {
+  const engine = new PolicyEngine(BUILTIN_RULES);
+  const res = bash(engine, "sudo ls && git stash drop");
+  assert.equal(res.decision, "REQUIRE_MANUAL_APPROVAL");
+  assert.match(res.reason, /Privileged command needs developer approval/);
+  assert.match(res.reason, /discards work/);
+  assert.equal(bash(engine, "sudo ls").reason.includes("\n"), false, "a single ask keeps its one reason");
+});
+
+test("regression: adding a dependency through a project folder flag or corepack still asks", () => {
+  const engine = new PolicyEngine(BUILTIN_RULES);
+  expectDecision(
+    engine,
+    [
+      "npm install --prefix . zod",
+      "npm --prefix . install zod",
+      "npm --prefix=web install zod",
+      "pnpm -C web add zod",
+      "pnpm --filter web add zod",
+      "corepack pnpm add zod",
+      "corepack yarn add zod",
+    ],
+    "REQUIRE_MANUAL_APPROVAL",
+    "RULE-ASK-ADD-DEPENDENCY",
+  );
+  // A real global install, restoring the lockfile, and a pip install into another prefix are not adding to the project.
+  for (const command of ["npm install -g typescript", "npm --prefix web install", "pip install --prefix /opt/x rich"])
+    assert.notEqual(bash(engine, command).matchedRuleId, "RULE-ASK-ADD-DEPENDENCY", command);
+});
