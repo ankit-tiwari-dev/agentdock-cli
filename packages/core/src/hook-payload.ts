@@ -93,6 +93,9 @@ function firstLine(text: string): string {
   return line.trim().slice(0, 160);
 }
 
+/** The end of the agent's last reply is where a question is; the rest is not needed. */
+const LAST_MESSAGE_CHARS = 8_000;
+
 /**
  * Turns whatever an agent wrote to the hook's stdin into one payload shape.
  * Claude Code and Codex send snake_case (`tool_name`, `tool_input`, `session_id`);
@@ -121,6 +124,10 @@ export function normalizeHookPayload(
     permissionMode: asString(pick(raw, "permission_mode", "permissionMode")),
     source: asString(pick(raw, "source", "trigger", "reason")),
     stopHookActive: stopActive === true || stopActive === "true",
+    lastAssistantMessage:
+      hookEventName === "Stop"
+        ? asString(pick(raw, "last_assistant_message", "lastAssistantMessage"))?.slice(-LAST_MESSAGE_CHARS)
+        : undefined,
     subagentId: asString(pick(raw, "agent_id", "agentId", "subagent_id")),
     agent: guessAgent(raw, explicitAgent),
   };

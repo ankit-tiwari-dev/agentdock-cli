@@ -150,7 +150,7 @@ test("questions hold the prompt, a reply carries the history, and go sends the a
     assert.ok(go.outcome.kind === "pass" && go.outcome.context?.includes(SPEC));
     assert.ok(go.outcome.kind === "pass" && go.outcome.context?.startsWith("[ctrlplane] The developer approved"));
     assert.equal(go.state.pending, undefined);
-    assert.deepEqual(go.state.approvedSpec, { text: SPEC, approvedAt: NOW });
+    assert.deepEqual(go.state.approvedSpec, { text: SPEC, approvedAt: NOW, prompt: 3 });
     assert.equal(requests.length, 2, "go costs no call");
   } finally {
     rmSync(root, { recursive: true, force: true });
