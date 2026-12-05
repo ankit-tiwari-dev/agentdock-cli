@@ -530,3 +530,17 @@ Covers ISSUE.md I-11 (the verification report always says lint passed): lint now
 - **Root cause:** `refinePrompt()` in `packages/supervisor/src/refiner.ts` left slash commands alone only when no refinement was waiting.
 - **Fix:** a slash command always passes through untouched, and a waiting refinement keeps waiting.
 - **Verification:** `regression: a slash command typed while a refinement waits runs, and the refinement keeps waiting` in `packages/supervisor/tests/refiner.test.ts` failed before the fix.
+
+## I-76 · FIXED · Adding a dependency through a folder flag or corepack did not ask
+
+- **Symptoms:** `npm install --prefix . zod`, `npm --prefix . install zod` and `corepack pnpm add zod` were allowed without the `RULE-ASK-ADD-DEPENDENCY` ask that `npm install zod` gets.
+- **Root cause:** `addedDependencies()` in `packages/policy-engine/src/command-checks.ts` treated `--prefix` as a global install for every tool, expected the verb as the second word, and did not see past `corepack`.
+- **Fix:** npm, pnpm, yarn and bun find the verb after leading flags and skip the value of a folder flag (`--prefix`, `-C`, `--dir`, `--cwd`, `--filter`); only `-g`, `--global` and `--location=global` count as global there. `--prefix` stays global for pip. A leading `corepack` is skipped.
+- **Verification:** `regression: adding a dependency through a project folder flag or corepack still asks` in `packages/policy-engine/tests/bypass-regressions.test.ts` got ALLOW for `npm install --prefix . zod` before the fix.
+
+## I-77 · FIXED · A judge verdict reused from the cache left no audit row
+
+- **Symptoms:** the second identical `npm install zod` in a session was allowed from the verdict cache, and `supervisor_runs` held no row for it.
+- **Root cause:** `supervisePreToolUse()` in `packages/cli/src/commands/hook-supervisor.ts` wrote a row only for a call that reached the model.
+- **Fix:** a cache hit writes a `judge` row with the verdict, a reason that says it was reused, the cache key as its input hash and a duration of 0.
+- **Verification:** `regression: a verdict reused from the cache is audited too` in `packages/cli/tests/hook-supervisor.test.ts` found one row instead of two before the fix.

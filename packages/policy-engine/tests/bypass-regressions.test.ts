@@ -875,3 +875,24 @@ test("regression: approving a call with two asks shows the developer both reason
   assert.match(res.reason, /discards work/);
   assert.equal(bash(engine, "sudo ls").reason.includes("\n"), false, "a single ask keeps its one reason");
 });
+
+test("regression: adding a dependency through a project folder flag or corepack still asks", () => {
+  const engine = new PolicyEngine(BUILTIN_RULES);
+  expectDecision(
+    engine,
+    [
+      "npm install --prefix . zod",
+      "npm --prefix . install zod",
+      "npm --prefix=web install zod",
+      "pnpm -C web add zod",
+      "pnpm --filter web add zod",
+      "corepack pnpm add zod",
+      "corepack yarn add zod",
+    ],
+    "REQUIRE_MANUAL_APPROVAL",
+    "RULE-ASK-ADD-DEPENDENCY",
+  );
+  // A real global install, restoring the lockfile, and a pip install into another prefix are not adding to the project.
+  for (const command of ["npm install -g typescript", "npm --prefix web install", "pip install --prefix /opt/x rich"])
+    assert.notEqual(bash(engine, command).matchedRuleId, "RULE-ASK-ADD-DEPENDENCY", command);
+});
