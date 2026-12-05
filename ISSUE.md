@@ -516,3 +516,17 @@ Covers ISSUE.md I-11 (the verification report always says lint passed): lint now
 - **Root cause:** `shellReachesFile()` in `packages/policy-engine/src/command-checks.ts` resolved each word as a path, and a substitution's output cannot be known before the shell runs it.
 - **Fix:** `substitutionMayReach()`: a recursive reader whose argument is a substitution is treated as reaching the file when a word inside it points outside the project, at the file's folder or above it. `rm`, `chmod` and similar on a folder above the file are not reads (`NON_READING_BINS`).
 - **Verification:** `regression: a recursive read through $(...) or backticks, or of a leftover temp key file, is denied` and `regression: removing or chmod-ing a folder above the credentials file is not a read of it` in `packages/policy-engine/tests/bypass-regressions.test.ts`; substitutions that stay in the project (`$(git ls-files src)`) are still allowed.
+
+## I-74 · FIXED · A secret typed into a refined prompt was saved in a session file git did not ignore
+
+- **Symptoms:** with the refiner on, `task: deploy with token ghp_…` sent a redacted prompt to the Supervisor, but `.ctrlplane/supervisor/sessions/<session>.json` held the token as typed. The `.gitignore` that `ctrlplane init` writes does not list `supervisor/`, so `git add -A` would commit it.
+- **Root cause:** `writeSessionState()` in `packages/supervisor/src/session-state.ts` saved the prompt, replies, questions, draft and approved spec without redaction, and nothing kept the folder out of git.
+- **Fix:** every text field is redacted before the file is written (D-4), and `.ctrlplane/supervisor/.gitignore` (`*`) is created if missing, which also covers projects set up before this change. A `skip` after a redacted prompt sends the agent the redacted text.
+- **Verification:** `regression: a secret typed into a prompt is not saved, and the session files are ignored by git` in `packages/supervisor/tests/refiner.test.ts` found the token in the file before the fix; it also runs `git check-ignore` on the file.
+
+## I-75 · FIXED · A slash command typed while a refinement waited was sent to the Supervisor as a reply
+
+- **Symptoms:** while questions or a draft were waiting, typing `/next` sent it to the Supervisor as the developer's answer and held it again; the command never ran until the developer typed `skip` or `cancel`.
+- **Root cause:** `refinePrompt()` in `packages/supervisor/src/refiner.ts` left slash commands alone only when no refinement was waiting.
+- **Fix:** a slash command always passes through untouched, and a waiting refinement keeps waiting.
+- **Verification:** `regression: a slash command typed while a refinement waits runs, and the refinement keeps waiting` in `packages/supervisor/tests/refiner.test.ts` failed before the fix.
