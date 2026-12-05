@@ -116,7 +116,7 @@ export class PolicyEngine {
     const instructions: Verdict[] = [];
     // Every rule runs: a deny later in the list must not hide behind an earlier ask in the same command.
     let blocking: Verdict | undefined;
-    const askRuleIds: string[] = [];
+    const asks: Verdict[] = [];
 
     // The agent is already continuing because a Stop hook blocked it once; blocking again would loop.
     const stopLoop = !!context.stopHookActive && (ctx.event === "Stop" || ctx.event === "SubagentStop");
@@ -146,19 +146,21 @@ export class PolicyEngine {
         instructions.push({ decision, rule, reason: hit.message });
         continue;
       }
-      if (decision === "REQUIRE_MANUAL_APPROVAL") askRuleIds.push(rule.id);
+      if (decision === "REQUIRE_MANUAL_APPROVAL") asks.push({ decision, rule, reason: hit.message });
       if (!blocking || SEVERITY[decision] > SEVERITY[blocking.decision])
         blocking = { decision, rule, reason: hit.message };
       if (decision === "DENY") break;
     }
 
     if (blocking) {
+      const ask = blocking.decision === "REQUIRE_MANUAL_APPROVAL";
       return {
         decision: blocking.decision,
         matchedRuleId: blocking.rule.id,
-        reason: blocking.reason,
+        // One approval covers every ask the call matched, so the developer is shown all of them.
+        reason: ask ? asks.map((a) => a.reason).join("\n") : blocking.reason,
         steeringInstruction: blocking.rule.message,
-        askRuleIds: blocking.decision === "REQUIRE_MANUAL_APPROVAL" ? askRuleIds : undefined,
+        askRuleIds: ask ? asks.map((a) => a.rule.id) : undefined,
         observed: observed.length ? observed : undefined,
         latencyMs: performance.now() - startTime,
       };

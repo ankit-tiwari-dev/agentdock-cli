@@ -815,3 +815,12 @@ test("an ask reports every ask rule the command matched, so none can be approved
   assert.deepEqual([...(res.askRuleIds ?? [])].sort(), ["RULE-ASK-SUDO", "RULE-GIT-DISCARD-WORK"]);
   assert.equal(bash(engine, "ls").askRuleIds, undefined);
 });
+
+test("regression: approving a call with two asks shows the developer both reasons", () => {
+  const engine = new PolicyEngine(BUILTIN_RULES);
+  const res = bash(engine, "sudo ls && git stash drop");
+  assert.equal(res.decision, "REQUIRE_MANUAL_APPROVAL");
+  assert.match(res.reason, /Privileged command needs developer approval/);
+  assert.match(res.reason, /discards work/);
+  assert.equal(bash(engine, "sudo ls").reason.includes("\n"), false, "a single ask keeps its one reason");
+});
