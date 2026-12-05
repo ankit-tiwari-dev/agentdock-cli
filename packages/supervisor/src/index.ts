@@ -8,3 +8,7 @@ export * from "./setup-gate.ts";
 export * from "./credentials.ts";
 export * from "./api.ts";
 export * from "./backend.ts";
+export * from "./persona.ts";
+export * from "./project-context.ts";
+export * from "./session-state.ts";
+export * from "./refiner.ts";
