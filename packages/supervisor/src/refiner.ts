@@ -80,8 +80,6 @@ export function readRefinerAnswer(output: unknown): RefinerAnswer | null {
 
 function triggers(prompt: string, state: SessionState, profile: SupervisorProfile): boolean {
   if (profile.refine === "off") return false;
-  // A slash command is the harness's own, not a task for the agent.
-  if (prompt.trimStart().startsWith("/")) return false;
   if (TASK_PREFIX.test(prompt)) return true;
   return profile.refine === "first-prompt" && state.prompts === 0;
 }
@@ -171,6 +169,9 @@ export async function refinePrompt(options: RefineOptions): Promise<RefineStep> 
   const counted: SessionState = { ...options.state, prompts: options.state.prompts + 1 };
   const pending = counted.pending && now - counted.pending.startedAt < PENDING_TTL_MS ? counted.pending : undefined;
   const base: SessionState = { ...counted, pending };
+
+  // A slash command is the harness's own: it runs, and a refinement waiting for a reply keeps waiting.
+  if (prompt.trimStart().startsWith("/")) return { outcome: { kind: "pass" }, state: base };
 
   if (pending) {
     if (CANCEL.test(prompt))

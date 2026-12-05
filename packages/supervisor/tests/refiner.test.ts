@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -353,6 +354,51 @@ test("session state round-trips, only a plain session id names a file, and a dam
     );
     assert.equal(readSessionState(root, "s4").prompts, 0, "a file for another session is not trusted");
     assert.ok(readFileSync(join(sessionStateDir(root), "s2.json"), "utf8").endsWith("\n"));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("regression: a secret typed into a prompt is not saved, and the session files are ignored by git", async () => {
+  const root = project();
+  try {
+    const token = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8";
+    const { supervisor } = fakeSupervisor({ kind: "questions", questions: ["Which region?"] });
+    const step = await refinePrompt(options(root, `task: deploy with token ${token}`, fresh(), supervisor));
+    writeSessionState(root, { ...step.state, approvedSpec: { text: `use ${token}`, approvedAt: NOW } }, NOW);
+
+    const file = join(sessionStateDir(root), "s1.json");
+    const saved = readFileSync(file, "utf8");
+    assert.ok(!saved.includes(token), "the token is redacted before the file is written");
+    assert.ok(readSessionState(root, "s1").pending?.originalPrompt.startsWith("deploy with token "));
+
+    execFileSync("git", ["init", "-q"], { cwd: root });
+    execFileSync("git", ["check-ignore", "-q", file], { cwd: root });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("regression: a slash command typed while a refinement waits runs, and the refinement keeps waiting", async () => {
+  const root = project();
+  try {
+    const pending: SessionState = {
+      ...fresh(),
+      prompts: 1,
+      pending: {
+        stage: "questions",
+        originalPrompt: "add export",
+        questions: ["CSV or JSON?"],
+        draft: "",
+        replies: [],
+        startedAt: NOW,
+      },
+    };
+    const { supervisor, requests } = fakeSupervisor();
+    const step = await refinePrompt(options(root, "/next", pending, supervisor));
+    assert.deepEqual(step.outcome, { kind: "pass" });
+    assert.deepEqual(step.state.pending, pending.pending);
+    assert.equal(requests.length, 0);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
