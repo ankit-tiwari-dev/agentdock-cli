@@ -19,7 +19,7 @@ export type RefinerAnswer =
   | { kind: "questions"; questions: string[]; why: string }
   | { kind: "draft"; spec: string; why: string };
 
-export const REFINER_SCHEMA: JsonSchema = {
+const REFINER_SCHEMA: JsonSchema = {
   type: "object",
   properties: {
     kind: { type: "string", enum: ["passthrough", "questions", "draft"] },
@@ -31,7 +31,7 @@ export const REFINER_SCHEMA: JsonSchema = {
   additionalProperties: false,
 };
 
-export const REFINER_INSTRUCTIONS = [
+const REFINER_INSTRUCTIONS = [
   "Checkpoint: refine the developer's prompt before a coding agent starts on it.",
   'Answer "passthrough" when the prompt is not a task (a question, an explanation, small talk), or is a small task with nothing left to decide: a clear bug fix, a rename, a one-file change the project\'s rules already cover.',
   'Answer "questions" (one to four, each answerable in a line) when the task leaves open a product, architecture or design decision that the written decisions do not settle and the agent would otherwise guess. Ask only what changes what gets built. Put spec and why as "" except why, which says what is undecided.',
@@ -45,7 +45,7 @@ const SKIP = /^\s*skip[.!]?\s*$/i;
 const CANCEL = /^\s*cancel[.!]?\s*$/i;
 const TASK_PREFIX = /^\s*task:\s*/i;
 
-export type RefineOutcome =
+type RefineOutcome =
   /** Let the prompt go to the agent, with extra context for the agent and a note for the developer. */
   | { kind: "pass"; context?: string; systemMessage?: string }
   /** Stop the prompt; the message is shown to the developer and the agent never sees the prompt. */
@@ -67,7 +67,7 @@ export interface RefineStep {
 }
 
 /** Reads an answer that passed the schema, and refuses one whose fields contradict its kind. */
-export function readRefinerAnswer(output: unknown): RefinerAnswer | null {
+function readRefinerAnswer(output: unknown): RefinerAnswer | null {
   const o = output as { kind: string; questions: string[]; spec: string; why: string };
   if (o.kind === "passthrough") return { kind: "passthrough", why: o.why };
   if (o.kind === "questions") {
@@ -80,8 +80,6 @@ export function readRefinerAnswer(output: unknown): RefinerAnswer | null {
 
 function triggers(prompt: string, state: SessionState, profile: SupervisorProfile): boolean {
   if (profile.refine === "off") return false;
-  // A slash command is the harness's own, not a task for the agent.
-  if (prompt.trimStart().startsWith("/")) return false;
   if (TASK_PREFIX.test(prompt)) return true;
   return profile.refine === "first-prompt" && state.prompts === 0;
 }
@@ -92,7 +90,7 @@ const REPLY_HELP = {
     "Reply `go` to send this spec to the agent, describe what to change, `skip` to send your prompt as it was, or `cancel`.",
 };
 
-export function questionsMessage(questions: readonly string[]): string {
+function questionsMessage(questions: readonly string[]): string {
   return [
     "AgentDock Supervisor: before the agent starts, these decisions are yours:",
     "",
@@ -102,12 +100,12 @@ export function questionsMessage(questions: readonly string[]): string {
   ].join("\n");
 }
 
-export function draftMessage(spec: string): string {
+function draftMessage(spec: string): string {
   return ["AgentDock Supervisor drafted this task spec:", "", spec, "", REPLY_HELP.draft].join("\n");
 }
 
 /** What the agent reads with the developer's `go`: the approved spec, as instructions the developer chose. */
-export function approvedSpecContext(spec: string): string {
+function approvedSpecContext(spec: string): string {
   return [
     "[ctrlplane] The developer approved this task spec. Build exactly this: stay inside its scope, keep every decision it lists, and stop and ask the developer before changing any of them.",
     "",
@@ -171,6 +169,9 @@ export async function refinePrompt(options: RefineOptions): Promise<RefineStep> 
   const counted: SessionState = { ...options.state, prompts: options.state.prompts + 1 };
   const pending = counted.pending && now - counted.pending.startedAt < PENDING_TTL_MS ? counted.pending : undefined;
   const base: SessionState = { ...counted, pending };
+
+  // A slash command is the harness's own: it runs, and a refinement waiting for a reply keeps waiting.
+  if (prompt.trimStart().startsWith("/")) return { outcome: { kind: "pass" }, state: base };
 
   if (pending) {
     if (CANCEL.test(prompt))

@@ -795,6 +795,24 @@ test("regression: a recursive read through $(...) or backticks, or of a leftover
   }
 });
 
+test("regression: a glob that matches only a leftover temp key file is denied too", () => {
+  const home = mkdtempSync(join(tmpdir(), "cp-cred-glob-")).split("\\").join("/");
+  try {
+    withHome(home, () => {
+      const engine = new PolicyEngine();
+      expectDecision(
+        engine,
+        [`cat ${home}/*.tmp`, `cat ${home}/*.json.*`, `head -c 999 ${home}/*.[0-9]*.tmp`],
+        "DENY",
+        "RULE-BLOCK-SUPERVISOR-CREDENTIALS",
+      );
+      expectDecision(engine, ["cat src/*.tmp", "cat ./*.json.*"], "ALLOW");
+    });
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("regression: agents cannot print the environment variable a Supervisor profile names as its key", () => {
   const home = mkdtempSync(join(tmpdir(), "cp-cred-env-")).split("\\").join("/");
   try {
@@ -847,4 +865,34 @@ test("an ask reports every ask rule the command matched, so none can be approved
   assert.equal(res.matchedRuleId, res.askRuleIds?.[0], "the first ask stays the matched rule");
   assert.deepEqual([...(res.askRuleIds ?? [])].sort(), ["RULE-ASK-SUDO", "RULE-GIT-DISCARD-WORK"]);
   assert.equal(bash(engine, "ls").askRuleIds, undefined);
+});
+
+test("regression: approving a call with two asks shows the developer both reasons", () => {
+  const engine = new PolicyEngine(BUILTIN_RULES);
+  const res = bash(engine, "sudo ls && git stash drop");
+  assert.equal(res.decision, "REQUIRE_MANUAL_APPROVAL");
+  assert.match(res.reason, /Privileged command needs developer approval/);
+  assert.match(res.reason, /discards work/);
+  assert.equal(bash(engine, "sudo ls").reason.includes("\n"), false, "a single ask keeps its one reason");
+});
+
+test("regression: adding a dependency through a project folder flag or corepack still asks", () => {
+  const engine = new PolicyEngine(BUILTIN_RULES);
+  expectDecision(
+    engine,
+    [
+      "npm install --prefix . zod",
+      "npm --prefix . install zod",
+      "npm --prefix=web install zod",
+      "pnpm -C web add zod",
+      "pnpm --filter web add zod",
+      "corepack pnpm add zod",
+      "corepack yarn add zod",
+    ],
+    "REQUIRE_MANUAL_APPROVAL",
+    "RULE-ASK-ADD-DEPENDENCY",
+  );
+  // A real global install, restoring the lockfile, and a pip install into another prefix are not adding to the project.
+  for (const command of ["npm install -g typescript", "npm --prefix web install", "pip install --prefix /opt/x rich"])
+    assert.notEqual(bash(engine, command).matchedRuleId, "RULE-ASK-ADD-DEPENDENCY", command);
 });

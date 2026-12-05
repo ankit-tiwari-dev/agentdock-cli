@@ -1,6 +1,7 @@
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { ctrlplaneDir } from "../../core/src/index.ts";
+import { redactSecrets } from "../../storage/src/index.ts";
 
 /** A refinement waiting for the developer's reply: questions to answer, or a draft spec to approve. */
 export interface PendingRefinement {
@@ -109,13 +110,42 @@ export function readSessionState(projectRoot: string, sessionId: string): Sessio
   }
 }
 
-/** Written through a temp file and a rename; session files untouched for two weeks are swept on the way. */
+function redacted(state: SessionState): SessionState {
+  const clean = (text: string) => redactSecrets(text).sanitized;
+  const { pending, approvedSpec } = state;
+  return {
+    ...state,
+    pending: pending && {
+      ...pending,
+      originalPrompt: clean(pending.originalPrompt),
+      questions: pending.questions.map(clean),
+      draft: clean(pending.draft),
+      replies: pending.replies.map(clean),
+    },
+    approvedSpec: approvedSpec && { ...approvedSpec, text: clean(approvedSpec.text) },
+  };
+}
+
+/** A project's `.gitignore` may not cover these files, and a prompt can hold anything. */
+function ignoreInGit(dir: string): void {
+  try {
+    writeFileSync(join(dir, ".gitignore"), "*\n", { flag: "wx" });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+  }
+}
+
+/**
+ * Redacted (D-4), git-ignored, and written through a temp file and a rename; session files untouched for two weeks
+ * are swept on the way.
+ */
 export function writeSessionState(projectRoot: string, state: SessionState, now = Date.now()): void {
   const dir = sessionStateDir(projectRoot);
   mkdirSync(dir, { recursive: true });
+  ignoreInGit(dirname(dir));
   const path = statePath(projectRoot, state.sessionId);
   const temp = `${path}.${process.pid}.tmp`;
-  writeFileSync(temp, JSON.stringify({ ...state, updatedAt: now }, null, 2) + "\n");
+  writeFileSync(temp, JSON.stringify({ ...redacted(state), updatedAt: now }, null, 2) + "\n");
   renameSync(temp, path);
   for (const name of readdirSync(dir)) {
     const file = join(dir, name);
