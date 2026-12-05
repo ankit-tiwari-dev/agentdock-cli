@@ -826,3 +826,50 @@ export function runsDecodedText(command: string): string | null {
   }
   return null;
 }
+
+const RECURSIVE_BINS = new Set(["rg", "ag", "tar", "zip", "7z", "rsync", "find", "du", "fd"]);
+// These change or remove files under a folder without printing what is in them, so `-r` on an ancestor is not a read.
+const NON_READING_BINS = new Set(["rm", "rmdir", "chmod", "chown", "chgrp", "touch", "mkdir"]);
+
+/**
+ * The first sub-command that reads, copies or searches `file`: it names the file (or a glob that may reach it),
+ * embeds its path in a script (`python -c "open('…')"`), or reads a folder that holds it recursively. Paths are
+ * resolved as {@link resolveShellPath} does, after the `cd`s and assignments before them.
+ */
+export function shellReachesFile(subCommands: string[], projectRoot: string, file: string): string | null {
+  const target = comparablePath(file, projectRoot);
+  const sample = resolveShellPath(file, projectRoot);
+  let cwd = "";
+  const vars = new Map<string, string>();
+  for (const sub of subCommands) {
+    const flat = sub.split("\\").join("/");
+    if ((CASE_INSENSITIVE_FS ? flat.toLowerCase() : flat).includes(target)) return sub;
+    const assign = shellAssignment(sub);
+    if (assign) {
+      vars.set(assign.name, assign.value);
+      continue;
+    }
+    const cd = cdTarget(sub);
+    if (cd !== null) {
+      cwd = resolveShellPath(cd, projectRoot, cwd, vars);
+      if (cwd === ".") cwd = "";
+      continue;
+    }
+    for (const parsed of commandVariants(sub)) {
+      const args = peelCommand(parsed.args).args;
+      if (args.length === 0) continue;
+      const recursive =
+        !NON_READING_BINS.has(args[0]) &&
+        (RECURSIVE_BINS.has(args[0]) || args.some((a) => /^-[a-zA-Z]*[rRa][a-zA-Z]*$/.test(a) || a === "--recursive"));
+      const words = [...args.slice(1), ...parsed.redirects.map((r) => r.target).filter((t): t is string => !!t)];
+      for (const word of words) {
+        for (const expanded of expandBraces(word)) {
+          const p = resolveShellPath(expanded, projectRoot, cwd, vars);
+          if (isInside(p, file, projectRoot) || globMayReach(p, [sample])) return sub;
+          if (recursive && isInside(file, p, projectRoot)) return sub;
+        }
+      }
+    }
+  }
+  return null;
+}

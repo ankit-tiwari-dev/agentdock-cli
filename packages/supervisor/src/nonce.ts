@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ctrlplaneHome } from "../../core/src/index.ts";
+import { ctrlplaneHome, supervisorRunDir } from "../../core/src/index.ts";
 
 /** Set on every Supervisor process; a hook that sees it with a live nonce file runs the strict nested mode. */
 export const SUPERVISOR_CALL_ENV = "CTRLPLANE_SUPERVISOR_CALL";
@@ -9,9 +9,7 @@ export const SUPERVISOR_CALL_ENV = "CTRLPLANE_SUPERVISOR_CALL";
 const TOKEN = /^[0-9a-f]{32}$/;
 const PREFIX = "supervisor-";
 
-function runDir(home: string): string {
-  return join(home, "run");
-}
+const runDir = supervisorRunDir;
 
 export interface SupervisorNonce {
   token: string;

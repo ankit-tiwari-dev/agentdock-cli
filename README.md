@@ -146,16 +146,30 @@ The hook checks only Edit and Write calls; a file written by a shell command is 
 
 ### Supervisor (Layer 2)
 
-The rules above decide most calls on their own. The Supervisor is a second, slower layer for what rules cannot write down (D-25). It runs through your own Claude Code login with the model you pick, never with an API key, and never changes what a rule denies. Choose it in your own terminal (an agent cannot run these):
+The rules above decide most calls on their own. The Supervisor is a second, slower layer for what rules cannot write down (D-25), and it never changes what a rule denies. It runs either through your own Claude Code login (no API key) or with your own API key for Anthropic, OpenAI, Gemini or an OpenAI-compatible server (D-27). Choose it in your own terminal; an agent cannot run these:
 
 ```bash
-ctrlplane supervisor setup --harness claude --model opus      # every checkpoint uses opus
-ctrlplane supervisor setup --model opus --judge-model sonnet  # a faster model for one checkpoint
-ctrlplane supervisor setup --off                              # rules only
-ctrlplane supervisor status --check                           # one small call to test it
+ctrlplane supervisor setup                  # asks: finds Claude Code if installed, or connects an API key
+ctrlplane supervisor setup --off            # rules only
+ctrlplane supervisor status --check         # one small call to test it; never prints a key
+ctrlplane supervisor off --clear-credentials
 ```
 
-Until you choose, your first prompt in Claude Code is held with these commands. The settings live in `$CTRLPLANE_HOME/supervisor.json` and hold no secret. Each Supervisor call runs with no tools, no MCP servers, no settings and no hooks, from an empty folder, and is recorded in `audit.db` with its model, outcome, duration and cost. `npm run check:supervisor-isolation` proves the isolation against your installed `claude`.
+For scripts, the same choices as flags:
+
+```bash
+ctrlplane supervisor setup --harness claude --model opus --judge-model sonnet
+op read op://dev/anthropic | ctrlplane supervisor setup --provider anthropic --model claude-sonnet-5-5 --api-key-stdin
+ctrlplane supervisor setup --provider openai-compatible --base-url http://127.0.0.1:11434/v1 --model llama3.2
+ctrlplane supervisor setup --provider openai --model gpt-5 --api-key-env MY_OPENAI_KEY
+```
+
+- **Where a key lives:** by default in `$CTRLPLANE_HOME/credentials.json`, outside every project and never in `audit.db`, `supervisor.json` or the dashboard. Coding agents are never given it, and an always-on rule denies them any read, copy or search of that file. On Linux and macOS only you can read it (mode `0600`). Windows has no such mode bits: the file relies on your user folder being private to your account and to administrators.
+- **Environment variable, opt-in:** `--api-key-env NAME` stores nothing, but the agent's own commands run with the same environment, so they can see that variable too. Layer 1 denies a command that names it, which stops the obvious ways, not every way (D-19).
+- **A key is never an argument:** pipe it with `--api-key-stdin` or type it at the hidden prompt; the process list would show an argument.
+- **Gemini** gets its key only in the `x-goog-api-key` header, never in the URL. The suggested model names are a starting point; type any model the provider has.
+
+Until you choose, your first prompt in Claude Code is held with `ctrlplane supervisor setup`. The settings live in `$CTRLPLANE_HOME/supervisor.json` and hold no secret. A Claude Code Supervisor runs with no tools, no MCP servers, no settings and no hooks, from an empty folder (`npm run check:supervisor-isolation` proves it against your installed `claude`). Every call, by either backend, is recorded in `audit.db` with its model, outcome and duration, never its key.
 
 ## Development
 
