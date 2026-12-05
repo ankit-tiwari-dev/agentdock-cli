@@ -9,7 +9,7 @@ import {
 } from "./hook-command.ts";
 
 export const CLAUDE_HOOK_EVENTS: HookEventSpec[] = [
-  { event: "PreToolUse", matcher: "*", timeoutSeconds: 15 },
+  { event: "PreToolUse", matcher: "*", timeoutSeconds: 60 },
   { event: "PostToolUse", matcher: "*", timeoutSeconds: 15 },
   { event: "UserPromptSubmit", timeoutSeconds: 120 },
   { event: "Stop", timeoutSeconds: 120 },

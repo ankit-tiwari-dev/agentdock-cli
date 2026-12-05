@@ -181,6 +181,15 @@ With a Supervisor chosen, the first prompt of a Claude Code session, and any pro
 
 After three replies the Supervisor must give a draft. If it fails, times out or has no key, your prompt goes to the agent as you wrote it, with a note. Nothing is refined in CI. The refiner can take up to 90 seconds, so the prompt hook waits up to 120: run `ctrlplane init` again in a project set up earlier to get the longer timeout.
 
+#### Approving low-risk asks and answering the agent's questions
+
+Two ask rules are low-risk enough for the Supervisor to decide: adding a project dependency (`npm install zod`, `pip install requests`, `cargo add serde`, and the like; restoring a lockfile is not adding) and staging everything (`git add -A`, `git add .`). `ctrlplane supervisor setup` delegates both by default; `--delegable RULE-ASK-ADD-DEPENDENCY` keeps one, `--delegable ""` keeps none. Every other ask (sudo, protected pushes, infrastructure, publishing, discarded work) always comes to you, and so does a call that matched one of them as well.
+
+- **The judge** reads the call, why the rule paused it, your written decisions and the approved spec (for `git add -A` also `git status`, so it sees which files would go in) and answers allow, deny or ask. Allow and deny are applied; ask, a failure, a timeout or no key leaves the usual prompt for you, with the Supervisor's reason. A verdict is reused for the same call in the same session, and for `git add -A` only while the working tree is unchanged.
+- **The question filter** answers the agent's `AskUserQuestion` only when every question is single-choice and your written decisions settle all of them, each answer citing where (`D-12`, `CLAUDE.md`, the approved spec). Otherwise you see the questions unchanged. A note tells you what was answered.
+
+Neither runs in CI. Each can take up to 40 seconds, so the tool-call hook waits up to 60: run `ctrlplane init` again in a project set up earlier.
+
 ## Development
 
 ```bash

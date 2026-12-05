@@ -126,6 +126,57 @@ export function isForcePush(sub: string): boolean {
   return rest.some((x) => !x.startsWith("-") && x.startsWith("+") && x.length > 1);
 }
 
+const GLOBAL_FLAGS = new Set(["-g", "--global", "--user", "--system", "--root", "--target", "--prefix"]);
+// Flags whose next word is a file, not a package: `pip install -r requirements.txt`, `-c constraints.txt`, `-e .`.
+const FILE_VALUE_FLAGS = new Set(["-r", "--requirement", "-c", "--constraint", "-e", "--editable"]);
+
+/** The packages named after `at`: words that are not flags, a flag's file, or a local path. */
+function namedPackages(t: string[], at: number): string[] {
+  const names: string[] = [];
+  for (let i = at; i < t.length; i++) {
+    const word = t[i];
+    if (FILE_VALUE_FLAGS.has(word)) {
+      i++;
+      continue;
+    }
+    if (word.startsWith("-") || word === "." || /^(\.{1,2}[\\/]|[\\/~]|[A-Za-z]:[\\/]|file:)/.test(word)) continue;
+    names.push(word);
+  }
+  return names;
+}
+
+/**
+ * The packages a command adds to the project, or none: `npm install zod`, `pip install requests`, `cargo add
+ * serde`. Restoring what the lockfile already lists (`npm install`, `npm ci`, `pip install -r`) adds nothing, and
+ * a global install is the job of RULE-PKG-GLOBAL-INSTALL.
+ */
+export function addedDependencies(sub: string): string[] {
+  for (const t of argvVariants(sub)) {
+    if (t.some((w) => GLOBAL_FLAGS.has(w))) continue;
+    const [bin, verb, third] = t;
+    let at = -1;
+    if (["npm", "pnpm", "bun"].includes(bin) && ["install", "i", "in", "add"].includes(verb)) at = 2;
+    else if (bin === "yarn" && verb === "add") at = 2;
+    else if (["pip", "pip3"].includes(bin) && verb === "install") at = 2;
+    else if (
+      /^python(3(\.\d+)?)?$/.test(bin ?? "") &&
+      verb === "-m" &&
+      ["pip", "pip3"].includes(third) &&
+      t[3] === "install"
+    )
+      at = 4;
+    else if (bin === "uv" && verb === "pip" && third === "install") at = 3;
+    else if (["uv", "poetry", "cargo"].includes(bin) && verb === "add") at = 2;
+    else if (bin === "go" && verb === "get") at = 2;
+    else if (bin === "composer" && verb === "require") at = 2;
+    else if (bin === "dotnet" && verb === "add" && third === "package") at = 3;
+    if (at === -1) continue;
+    const names = namedPackages(t, at);
+    if (names.length) return names;
+  }
+  return [];
+}
+
 export function gitSubcommand(sub: string): { verb: string; args: string[] } | null {
   const t = argv(sub);
   if (t[0] !== "git") return null;

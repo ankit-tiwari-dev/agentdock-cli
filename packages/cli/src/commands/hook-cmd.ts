@@ -10,7 +10,8 @@ import {
 import { CRASH_HINT, recordCrashWhilePaused, safeMessage } from "./hook-crash.ts";
 import { findProjectRoot } from "../../../daemon/src/lock.ts";
 import { CONTEXT_EVENTS } from "../../../core/src/index.ts";
-import type { PromptSupervision } from "./hook-supervisor.ts";
+import type { PromptSupervision, ToolSupervision } from "./hook-supervisor.ts";
+import { needsToolSupervision } from "./tool-supervision-gate.ts";
 
 export interface HookRunOptions {
   agent?: string;
@@ -24,6 +25,39 @@ export interface HookRunOptions {
   setupGate?: () => string | null | Promise<string | null>;
   /** Layer 2 for a prompt Layer 1 let through (D-25); the real hook passes one, tests may not. */
   supervise?: (payload: AgentHookPayload, projectRoot: string) => Promise<PromptSupervision>;
+  /** Layer 2 for a PreToolUse ask or an AskUserQuestion (D-25); called only when `needsToolSupervision` says so. */
+  superviseTool?: (
+    payload: AgentHookPayload,
+    projectRoot: string,
+    verdict: HookVerdictResponse,
+  ) => Promise<ToolSupervision>;
+}
+
+/** Turns what Layer 2 decided about a tool call into the hook answer; nothing decided keeps Layer 1's answer. */
+function toolOutput(
+  payload: AgentHookPayload,
+  verdict: HookVerdictResponse,
+  supervised: ToolSupervision,
+): HookProcessOutput | null {
+  if (supervised.deny)
+    return formatHookOutput(payload, { ...verdict, decision: "DENY", exitCode: 2, stderrMessage: supervised.deny });
+  if (supervised.allow) {
+    const out: Record<string, unknown> = {
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        permissionDecision: "allow",
+        permissionDecisionReason: supervised.allow.reason,
+        ...(supervised.allow.updatedInput ? { updatedInput: supervised.allow.updatedInput } : {}),
+      },
+    };
+    if (supervised.systemMessage) out.systemMessage = supervised.systemMessage;
+    return { exitCode: 0, stdout: JSON.stringify(out) };
+  }
+  if (supervised.askNote && verdict.decision === "REQUIRE_MANUAL_APPROVAL") {
+    const reason = verdict.stderrMessage ?? verdict.steeringInstruction ?? "";
+    return formatHookOutput(payload, { ...verdict, stderrMessage: `${reason} ${supervised.askNote}` });
+  }
+  return null;
 }
 
 const NESTED_DENY =
@@ -122,6 +156,18 @@ export async function runHook(
         stderrMessage: supervised.block,
         latencyMs: 0,
       });
+  }
+
+  if (options.superviseTool && needsToolSupervision(payload, verdict)) {
+    let supervisedTool: ToolSupervision;
+    try {
+      supervisedTool = await options.superviseTool(payload, projectRoot, verdict);
+    } catch {
+      // A Supervisor failure never weakens Layer 1: its ask or allow stands.
+      supervisedTool = {};
+    }
+    const out = toolOutput(payload, verdict, supervisedTool);
+    if (out) return out;
   }
 
   let extraContext: string | undefined;
@@ -228,6 +274,7 @@ async function evaluateLocally(payload: AgentHookPayload, projectRoot: string): 
     stderrMessage: result.decision === "ALLOW" ? undefined : result.reason,
     steeringInstruction: result.steeringInstruction,
     matchedRuleId: result.matchedRuleId,
+    askRuleIds: result.askRuleIds,
     latencyMs: result.latencyMs,
   };
 }
@@ -242,6 +289,8 @@ export async function handleHookCommand(eventName: string, args: string[] = []):
     setupGate: async () => (await import("../../../supervisor/src/setup-gate.ts")).setupGateMessage({ ci: isCiMode() }),
     supervise: async (payload, root) =>
       (await import("./hook-supervisor.ts")).superviseUserPrompt(payload, root, { ci: isCiMode() }),
+    superviseTool: async (payload, root, verdict) =>
+      (await import("./hook-supervisor.ts")).supervisePreToolUse(payload, root, verdict, { ci: isCiMode() }),
     contextProvider: async (payload, root) =>
       (await import("../../../context/src/hook-context.ts")).contextForHook(payload, root),
   });

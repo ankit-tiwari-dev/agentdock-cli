@@ -113,13 +113,30 @@ test("regression: combine never changes a Layer-1 ALLOW or DENY, and only a dele
   }
 });
 
-test("every ask rule in the catalog stays human-only, even when a profile lists it", () => {
+test("only the two reviewed ask rules are delegable; every other ask stays human-only, even when a profile lists it", () => {
+  assert.deepEqual([...DELEGATION_CANDIDATES].sort(), ["RULE-ASK-ADD-DEPENDENCY", "RULE-GIT-STAGE-ALL"]);
   const asks = BUILTIN_RULES.filter((r) => r.action === "REQUIRE_MANUAL_APPROVAL").map((r) => r.id);
   assert.ok(asks.includes("RULE-ASK-SUDO") && asks.includes("RULE-PKG-PUBLISH"));
-  for (const id of asks) {
+  for (const id of DELEGATION_CANDIDATES) assert.ok(asks.includes(id), `${id} is an ask rule in the catalog`);
+  for (const id of asks.filter((a) => !DELEGATION_CANDIDATES.has(a))) {
     assert.equal(DELEGATION_CANDIDATES.has(id), false, id);
     assert.equal(combine("REQUIRE_MANUAL_APPROVAL", id, "ALLOW", { delegable: [id] }), "REQUIRE_MANUAL_APPROVAL", id);
   }
+});
+
+test("regression: a call that also matched a human-only ask is never allowed by the Supervisor", () => {
+  const profile = { delegable: [...DELEGATION_CANDIDATES] };
+  assert.equal(combine("REQUIRE_MANUAL_APPROVAL", ["RULE-ASK-ADD-DEPENDENCY"], "ALLOW", profile), "ALLOW");
+  assert.equal(
+    combine("REQUIRE_MANUAL_APPROVAL", ["RULE-ASK-ADD-DEPENDENCY", "RULE-ASK-SUDO"], "ALLOW", profile),
+    "REQUIRE_MANUAL_APPROVAL",
+  );
+  assert.equal(combine("REQUIRE_MANUAL_APPROVAL", [], "ALLOW", profile), "REQUIRE_MANUAL_APPROVAL");
+  assert.equal(
+    combine("REQUIRE_MANUAL_APPROVAL", ["RULE-GIT-STAGE-ALL"], "ALLOW", { delegable: ["RULE-ASK-ADD-DEPENDENCY"] }),
+    "REQUIRE_MANUAL_APPROVAL",
+    "the profile narrows the list",
+  );
 });
 
 test("a nonce is live only while its file exists and has not expired; the variable alone proves nothing", () => {

@@ -366,6 +366,7 @@ export class SupervisorDaemon {
       stderrMessage: policyResult.decision === "ALLOW" ? undefined : policyResult.reason,
       steeringInstruction: policyResult.steeringInstruction,
       matchedRuleId: policyResult.matchedRuleId,
+      askRuleIds: policyResult.askRuleIds,
       observedOnly,
       latencyMs: performance.now() - startTime,
     };

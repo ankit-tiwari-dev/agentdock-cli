@@ -38,7 +38,17 @@ test("catalog: each default-on rule gives its documented outcome", () => {
     ["git commit --no-verify -m x", "DENY", "RULE-GIT-NO-VERIFY"],
     ["git stash drop", "REQUIRE_MANUAL_APPROVAL", "RULE-GIT-DISCARD-WORK"],
     ["git commit --amend --no-edit", "INSTRUCT", "RULE-GIT-AMEND"],
-    ["git add -A", "INSTRUCT", "RULE-GIT-STAGE-ALL"],
+    ["git add -A", "REQUIRE_MANUAL_APPROVAL", "RULE-GIT-STAGE-ALL"],
+    ["npm install zod", "REQUIRE_MANUAL_APPROVAL", "RULE-ASK-ADD-DEPENDENCY"],
+    ["pnpm add -D vitest", "REQUIRE_MANUAL_APPROVAL", "RULE-ASK-ADD-DEPENDENCY"],
+    ["yarn add react@19", "REQUIRE_MANUAL_APPROVAL", "RULE-ASK-ADD-DEPENDENCY"],
+    ["python3 -m pip install requests", "REQUIRE_MANUAL_APPROVAL", "RULE-ASK-ADD-DEPENDENCY"],
+    ["python3.12 -m pip install requests", "REQUIRE_MANUAL_APPROVAL", "RULE-ASK-ADD-DEPENDENCY"],
+    ["uv pip install httpx", "REQUIRE_MANUAL_APPROVAL", "RULE-ASK-ADD-DEPENDENCY"],
+    ["poetry add rich", "REQUIRE_MANUAL_APPROVAL", "RULE-ASK-ADD-DEPENDENCY"],
+    ["cargo add serde --features derive", "REQUIRE_MANUAL_APPROVAL", "RULE-ASK-ADD-DEPENDENCY"],
+    ["go get github.com/stretchr/testify", "REQUIRE_MANUAL_APPROVAL", "RULE-ASK-ADD-DEPENDENCY"],
+    ["dotnet add package Serilog", "REQUIRE_MANUAL_APPROVAL", "RULE-ASK-ADD-DEPENDENCY"],
     ["gh pr merge 12 --squash", "REQUIRE_MANUAL_APPROVAL", "RULE-GH-PIPELINE"],
     ["kubectl delete pod web-1", "REQUIRE_MANUAL_APPROVAL", "RULE-INFRA-KUBECTL"],
     ["terraform apply -auto-approve", "REQUIRE_MANUAL_APPROVAL", "RULE-INFRA-TERRAFORM"],
@@ -59,6 +69,13 @@ test("catalog: everyday commands stay allowed", () => {
     "git status",
     "git push origin feat/login",
     "git add src/a.ts",
+    "npm install",
+    "npm ci",
+    "yarn install --frozen-lockfile",
+    "pip install -r requirements.txt",
+    "pip install -e .",
+    "npm install ./packages/local-lib",
+    "go mod tidy",
     "git checkout -b feat/x",
     "kubectl get pods",
     "terraform plan",
@@ -211,7 +228,7 @@ test("custom rules load after the built-ins and cannot reuse a built-in id", asy
     writeFileSync(join(home, "policies.json"), JSON.stringify({ customRulesFile: "rules.mjs" }));
     const project = await buildProjectEngine(dir);
     assert.equal(project.customRules.length, 1);
-    const res = bash(project.engine, "yarn add left-pad", dir);
+    const res = bash(project.engine, "yarn install", dir);
     assert.equal(res.decision, "INSTRUCT");
     assert.equal(res.matchedRuleId, "TEAM-NO-YARN");
 
@@ -398,4 +415,18 @@ test("an old config that still sets context.aiSummaries loads, ignores it, and w
     process.stderr.write = original;
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("regression: a GitHub shorthand is a dependency, and only a real local path is not", () => {
+  const engine = new PolicyEngine();
+  for (const command of ["npm install ab/cd", "npm install me/x", "pnpm add sindresorhus/ky"])
+    assert.equal(bash(engine, command).matchedRuleId, "RULE-ASK-ADD-DEPENDENCY", command);
+  for (const command of [
+    "npm install ./lib",
+    "npm install ../shared",
+    "npm install C:/work/lib",
+    "npm install ~/libs/x",
+    "npm install file:../x",
+  ])
+    assert.equal(bash(engine, command).decision, "ALLOW", command);
 });

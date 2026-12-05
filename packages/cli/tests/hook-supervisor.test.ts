@@ -4,11 +4,13 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runHook, withSystemMessage } from "../src/commands/hook-cmd.ts";
-import { superviseUserPrompt } from "../src/commands/hook-supervisor.ts";
+import { supervisePreToolUse, superviseUserPrompt, type ToolSupervision } from "../src/commands/hook-supervisor.ts";
 import { auditDbPath, normalizeHookPayload, type HookVerdictResponse } from "../../core/src/index.ts";
 import { StorageEngine } from "../../storage/src/index.ts";
 import { CLAUDE_HOOK_EVENTS } from "../../agent-adapters/src/claude-adapter.ts";
 import {
+  JUDGE_BUDGET_MS,
+  QUESTIONS_BUDGET_MS,
   REFINE_BUDGET_MS,
   readSessionState,
   sessionStateDir,
@@ -124,12 +126,17 @@ const API_PROFILE: SupervisorProfile = {
 
 /** An OpenAI-compatible server that answers with the queued refiner answers, counting the calls. */
 function provider(...answers: Record<string, unknown>[]): { fetch: FetchLike; calls: () => number } {
+  return rawProvider(...answers.map((a) => ({ questions: [], spec: "", why: "", ...a })));
+}
+
+/** The same server, sending each answer exactly as queued. */
+function rawProvider(...answers: Record<string, unknown>[]): { fetch: FetchLike; calls: () => number } {
   let calls = 0;
   return {
     calls: () => calls,
     fetch: async () => {
       calls++;
-      const answer = { questions: [], spec: "", why: "", ...answers.shift() };
+      const answer = answers.shift();
       return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(answer) } }] }), {
         status: 200,
         headers: { "content-type": "application/json" },
@@ -210,4 +217,133 @@ test("no refinement in CI, for another agent, without a profile, or with the Sup
 test("regression: Claude Code waits longer for the prompt hook than the refiner may take", () => {
   const spec = CLAUDE_HOOK_EVENTS.find((e) => e.event === "UserPromptSubmit");
   assert.ok(spec && spec.timeoutSeconds * 1000 > REFINE_BUDGET_MS + 10_000, `${spec?.timeoutSeconds} s`);
+});
+
+function toolCall(dir: string, toolName: string, toolInput: Record<string, unknown>): string {
+  return JSON.stringify({
+    session_id: "sess-1",
+    cwd: dir,
+    hook_event_name: "PreToolUse",
+    transcript_path: join(dir, "t.jsonl"),
+    tool_name: toolName,
+    tool_input: toolInput,
+  });
+}
+
+const DEPENDENCY_ASK: HookVerdictResponse = {
+  decision: "REQUIRE_MANUAL_APPROVAL",
+  exitCode: 0,
+  stderrMessage: "Adding a dependency is a design decision.",
+  matchedRuleId: "RULE-ASK-ADD-DEPENDENCY",
+  askRuleIds: ["RULE-ASK-ADD-DEPENDENCY"],
+  latencyMs: 0,
+};
+
+test("a Supervisor allow, deny or note on a tool call becomes Claude Code's answer; a failure keeps the ask", async () => {
+  const dir = temp("ctrlplane-hook-judge-");
+  try {
+    const run = (superviseTool: () => Promise<ToolSupervision>) =>
+      runHook("PreToolUse", toolCall(dir, "Bash", { command: "npm install zod" }), {
+        cwd: dir,
+        dispatch: async () => DEPENDENCY_ASK,
+        superviseTool,
+      });
+
+    const allowed = await run(async () => ({ allow: { reason: "ok per D-12" }, systemMessage: "approved for you" }));
+    assert.deepEqual(json(allowed), {
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        permissionDecision: "allow",
+        permissionDecisionReason: "ok per D-12",
+      },
+      systemMessage: "approved for you",
+    });
+
+    const denied = await run(async () => ({ deny: "The Supervisor refused this call: D-15" }));
+    assert.equal(denied.exitCode, 2);
+    assert.match(denied.stderr ?? "", /refused this call: D-15/);
+
+    const noted = await run(async () => ({ askNote: "The Supervisor left this to you." }));
+    const ask = json(noted).hookSpecificOutput as Record<string, unknown>;
+    assert.equal(ask.permissionDecision, "ask");
+    assert.match(String(ask.permissionDecisionReason), /design decision\. The Supervisor left this to you\./);
+
+    const failed = await run(async () => {
+      throw new Error("boom");
+    });
+    assert.equal((json(failed).hookSpecificOutput as Record<string, unknown>).permissionDecision, "ask");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("regression: an ordinary tool call, and an ask without its rule list, never reach the Supervisor", async () => {
+  const dir = temp("ctrlplane-hook-judge-");
+  try {
+    let calls = 0;
+    const superviseTool = async () => {
+      calls++;
+      return { allow: { reason: "x" } };
+    };
+    await runHook("PreToolUse", toolCall(dir, "Bash", { command: "ls" }), {
+      cwd: dir,
+      dispatch: async () => ALLOW,
+      superviseTool,
+    });
+    const old = await runHook("PreToolUse", toolCall(dir, "Bash", { command: "npm install zod" }), {
+      cwd: dir,
+      dispatch: async () => ({ ...DEPENDENCY_ASK, askRuleIds: undefined }),
+      superviseTool,
+    });
+    assert.equal(calls, 0);
+    assert.equal((json(old).hookSpecificOutput as Record<string, unknown>).permissionDecision, "ask");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the judge and the question filter end to end through an API Supervisor", async () => {
+  const home = temp("ctrlplane-home-");
+  const root = temp("ctrlplane-project-");
+  try {
+    writeProfile({ ...API_PROFILE, delegable: ["RULE-ASK-ADD-DEPENDENCY"] }, home);
+    const p = rawProvider(
+      { verdict: "ALLOW", reason: "zod is the validator D-12 names" },
+      { kind: "answer", answers: [{ index: 0, label: "zod", source: "D-12" }], why: "" },
+    );
+    const opts = { home, env: {}, fetch: p.fetch };
+    const bash = normalizeHookPayload(
+      "PreToolUse",
+      JSON.parse(toolCall(root, "Bash", { command: "npm install zod" })),
+      root,
+    );
+    const judged = await supervisePreToolUse(bash, root, DEPENDENCY_ASK, opts);
+    assert.match(judged.allow?.reason ?? "", /approved this: zod is the validator D-12 names/);
+
+    const sudo = { ...DEPENDENCY_ASK, askRuleIds: ["RULE-ASK-ADD-DEPENDENCY", "RULE-ASK-SUDO"] };
+    assert.deepEqual(await supervisePreToolUse(bash, root, sudo, opts), {}, "a human-only ask stays an ask");
+
+    const questions = {
+      questions: [{ question: "Which validator?", header: "V", options: [{ label: "zod" }, { label: "yup" }] }],
+    };
+    const asked = normalizeHookPayload("PreToolUse", JSON.parse(toolCall(root, "AskUserQuestion", questions)), root);
+    const answered = await supervisePreToolUse(asked, root, ALLOW, opts);
+    assert.deepEqual(answered.allow?.updatedInput, { ...questions, answers: { "Which validator?": "zod" } });
+    assert.match(answered.systemMessage ?? "", /Which validator\? → zod \(D-12\)/);
+    assert.equal(p.calls(), 2);
+
+    assert.deepEqual(await supervisePreToolUse(bash, root, DEPENDENCY_ASK, { ...opts, ci: true }), {}, "never in CI");
+    assert.equal(p.calls(), 2);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("regression: Claude Code waits longer for the tool-call hook than the judge may take", () => {
+  const spec = CLAUDE_HOOK_EVENTS.find((e) => e.event === "PreToolUse");
+  assert.ok(
+    spec && spec.timeoutSeconds * 1000 >= Math.max(JUDGE_BUDGET_MS, QUESTIONS_BUDGET_MS) + 10_000,
+    `${spec?.timeoutSeconds} s`,
+  );
 });
