@@ -488,3 +488,10 @@ Covers ISSUE.md I-11 (the verification report always says lint passed): lint now
 - **Root cause:** `thresholds()` in `scripts/floor-guard.ts:117` takes every number in a row as a threshold and compares them by position, decision, issue, pitfall and ticket numbers included.
 - **Fix:** `thresholds()` skips a number that is part of a `D-`, `I-` or `P-` reference or a `#` ticket number. Real numbers in the same row are still compared. The same file as AgentDock's (its I-31).
 - **Verification:** `regression: a decision, issue or pitfall reference in a rule row is an ID, not a threshold` in `scripts/tests/floor-guard.test.ts` failed with `threshold-changed` before the fix and passes after; a loosened percentage in the same row still fails.
+
+## I-70 · FIXED · An ask earlier in the catalog hid a deny later in the same command
+
+- **Symptoms:** `gh pr edit 1 --add-label exception-approved` is denied by the always-on `RULE-BLOCK-SELF-SIGNOFF`, but `git branch -D old && gh pr edit 1 --add-label exception-approved` only asked, with the reason "this git command discards work". A developer approving that also let an agent sign off its own CONSTRAINTS.md exception. `git branch -D old && git push --force origin main` asked the same way instead of being denied.
+- **Root cause:** `PolicyEngine.evaluate()` in `packages/policy-engine/src/evaluator.ts` returned on the first rule whose action was an ask or a deny, so the catalog order decided which one a chained command got.
+- **Fix:** every rule runs; the strictest match wins and a deny stops the scan. An ask now reports every ask rule it matched in `askRuleIds`, so a Supervisor can only judge a call whose asks are all delegable (D-25).
+- **Verification:** `regression: a deny later in the catalog is not hidden by an earlier ask in the same command` in `packages/policy-engine/tests/bypass-regressions.test.ts` got `REQUIRE_MANUAL_APPROVAL` from `RULE-GIT-DISCARD-WORK` before the fix and `DENY` from `RULE-BLOCK-SELF-SIGNOFF` after; a second test checks `askRuleIds`.

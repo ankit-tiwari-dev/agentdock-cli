@@ -50,6 +50,8 @@ export interface HookVerdictResponse {
   stdoutMessage?: string;
   steeringInstruction?: string;
   matchedRuleId?: string;
+  /** On an ask: every ask rule the call matched (see PolicyEvaluationResult). */
+  askRuleIds?: string[];
   /** True when a rule matched in observe mode: logged, not enforced. */
   observedOnly?: boolean;
   latencyMs: number;

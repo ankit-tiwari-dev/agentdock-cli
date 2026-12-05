@@ -1,8 +1,11 @@
 import { existsSync } from "node:fs";
-import { auditDbPath, type AgentHookPayload } from "../../../core/src/index.ts";
+import { auditDbPath, type AgentHookPayload, type HookVerdictResponse } from "../../../core/src/index.ts";
+import { needsToolSupervision } from "./tool-supervision-gate.ts";
 import { StorageEngine } from "../../../storage/src/index.ts";
 import {
+  filterQuestions,
   isValidSessionId,
+  judgeToolCall,
   readProfile,
   readSessionState,
   recordRun,
@@ -10,7 +13,8 @@ import {
   supervisorFor,
   writeSessionState,
   type BackendOptions,
-  type RefineStep,
+  type SupervisorRequest,
+  type SupervisorResult,
 } from "../../../supervisor/src/index.ts";
 
 /** What Layer 2 adds to a UserPromptSubmit that Layer 1 let through. */
@@ -28,8 +32,10 @@ export interface SuperviseOptions extends BackendOptions {
   now?: number;
 }
 
+type Run = { request: SupervisorRequest; result: SupervisorResult; verdict?: string; reason?: string };
+
 /** Writes one supervisor_runs row; an audit log that cannot be opened never changes what the developer sees. */
-function recordRefinement(projectRoot: string, sessionId: string, step: RefineStep): void {
+function recordRefinement(projectRoot: string, sessionId: string | undefined, step: { run?: Run }): void {
   if (!step.run) return;
   const dbPath = auditDbPath(projectRoot);
   if (!existsSync(dbPath)) return;
@@ -86,4 +92,72 @@ export async function superviseUserPrompt(
   return step.outcome.kind === "block"
     ? { block: step.outcome.message }
     : { context: step.outcome.context, systemMessage: step.outcome.systemMessage };
+}
+
+/** What Layer 2 does with a PreToolUse call: nothing (Layer 1's answer stands), allow, deny, or add to the ask. */
+export interface ToolSupervision {
+  allow?: { reason: string; updatedInput?: Record<string, unknown> };
+  deny?: string;
+  /** Added to the ask the developer sees. */
+  askNote?: string;
+  /** A note for the developer only. */
+  systemMessage?: string;
+}
+
+/**
+ * The judge and the question filter (D-25). Only a Supervisor the developer chose runs, never in CI, and every
+ * failure leaves Layer 1's answer as it was: an ask stays an ask, a question goes to the developer.
+ */
+export async function supervisePreToolUse(
+  payload: AgentHookPayload,
+  projectRoot: string,
+  verdict: HookVerdictResponse,
+  options: SuperviseOptions = {},
+): Promise<ToolSupervision> {
+  if (options.ci || !needsToolSupervision(payload, verdict)) return {};
+  const profile = readProfile(options.home);
+  if (profile.state !== "ok" || !profile.profile.enabled) return {};
+  const sessionId = isValidSessionId(payload.sessionId) ? payload.sessionId : undefined;
+  const approvedSpec = sessionId ? readSessionState(projectRoot, sessionId).approvedSpec?.text : undefined;
+  const supervisor = supervisorFor(profile.profile, options);
+  // A raw-string input has no fields to judge or answer; it stays with the developer.
+  if (!payload.toolInput || typeof payload.toolInput !== "object") return {};
+  const toolInput = payload.toolInput;
+
+  if (verdict.decision === "ALLOW") {
+    const step = await filterQuestions({ toolInput, projectRoot, profile: profile.profile, supervisor, approvedSpec });
+    recordRefinement(projectRoot, sessionId, step);
+    if (!step.answers) return {};
+    return {
+      allow: {
+        reason: "[ctrlplane] Answered by the Supervisor from the written decisions.",
+        updatedInput: { ...toolInput, answers: step.answers },
+      },
+      systemMessage: step.note,
+    };
+  }
+
+  const step = await judgeToolCall({
+    toolName: payload.toolName ?? "",
+    toolInput,
+    ruleIds: verdict.askRuleIds ?? [],
+    ruleReason: verdict.stderrMessage ?? verdict.steeringInstruction ?? "",
+    projectRoot,
+    profile: profile.profile,
+    supervisor,
+    sessionId,
+    approvedSpec,
+    now: options.now,
+  });
+  if (step.run)
+    recordRefinement(projectRoot, sessionId, { run: { ...step.run, verdict: step.verdict, reason: step.reason } });
+  const why = step.reason ? `: ${step.reason}` : "";
+  if (step.decision === "ALLOW")
+    return {
+      allow: { reason: `[ctrlplane] The Supervisor approved this${why}` },
+      systemMessage: `[ctrlplane] The Supervisor approved ${verdict.askRuleIds?.join(", ")} for you${why}`,
+    };
+  if (step.decision === "DENY") return { deny: `The Supervisor refused this call${why}` };
+  if (step.verdict === "ASK") return { askNote: `The Supervisor left this to you${why}` };
+  return step.reason ? { askNote: `The Supervisor could not decide (${step.reason}).` } : {};
 }
