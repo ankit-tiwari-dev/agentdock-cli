@@ -14,6 +14,14 @@ export interface PendingRefinement {
   startedAt: number;
 }
 
+export interface StopState {
+  prompt: number;
+  /** Stops blocked for this prompt: a drifted verdict or an answered question. */
+  blocks: number;
+  /** Hash of the work last verified, so an unchanged tree is not verified twice. */
+  verifiedHash?: string;
+}
+
 /** What the Supervisor remembers about one agent session (D-25). */
 export interface SessionState {
   version: 1;
@@ -23,6 +31,10 @@ export interface SessionState {
   pending?: PendingRefinement;
   /** The spec the developer approved with `go`, which the verifier later checks the work against. */
   approvedSpec?: { text: string; approvedAt: number };
+  /** The commit the session started from; the verifier compares the work against it. */
+  baseCommit?: string;
+  /** Stop checks since the developer's last prompt (`prompt` is that prompt's number in `prompts`). */
+  stop?: StopState;
   updatedAt: number;
 }
 
@@ -58,6 +70,16 @@ function isPending(value: unknown): value is PendingRefinement {
   );
 }
 
+function isStop(value: unknown): value is StopState {
+  const s = value as Record<string, unknown> | null;
+  return (
+    !!s &&
+    typeof s.prompt === "number" &&
+    typeof s.blocks === "number" &&
+    (s.verifiedHash === undefined || typeof s.verifiedHash === "string")
+  );
+}
+
 /** A missing or unreadable file is a fresh session: refining again is safer than trusting half a file. */
 export function readSessionState(projectRoot: string, sessionId: string): SessionState {
   const fresh: SessionState = { version: 1, sessionId, prompts: 0, updatedAt: 0 };
@@ -74,6 +96,12 @@ export function readSessionState(projectRoot: string, sessionId: string): Sessio
         approved && typeof approved.text === "string" && typeof approved.approvedAt === "number"
           ? { text: approved.text, approvedAt: approved.approvedAt }
           : undefined,
+      ...(typeof raw.baseCommit === "string" && /^[0-9a-f]{40,64}$/.test(raw.baseCommit)
+        ? { baseCommit: raw.baseCommit }
+        : {}),
+      ...(isStop(raw.stop)
+        ? { stop: { prompt: raw.stop.prompt, blocks: raw.stop.blocks, verifiedHash: raw.stop.verifiedHash } }
+        : {}),
       updatedAt: typeof raw.updatedAt === "number" ? raw.updatedAt : 0,
     };
   } catch {

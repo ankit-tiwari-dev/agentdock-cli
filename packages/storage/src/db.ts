@@ -702,7 +702,18 @@ export class StorageEngine {
   }
 }
 
-export type ContextKind = "intent" | "summary" | "compact" | "handoff" | "capabilities";
+export type ContextKind =
+  | "intent"
+  | "summary"
+  | "compact"
+  | "handoff"
+  | "capabilities"
+  /** The task spec the developer approved with `go` (D-28). */
+  | "refined_spec"
+  /** The Supervisor's plain-English account of a turn (D-30). */
+  | "explanation"
+  /** A question the agent asked at the end of a turn and the Supervisor answered (D-30). */
+  | "supervisor_question";
 
 export interface ContextEntry {
   id: number;
