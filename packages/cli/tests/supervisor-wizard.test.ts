@@ -54,6 +54,11 @@ test("the wizard offers the detected Claude Code first, and switching to it can 
     const state = readProfile(dir);
     assert.equal(state.state === "ok" && state.profile.backend, "claude-cli");
     assert.equal(state.state === "ok" && state.profile.model, "sonnet");
+    assert.deepEqual(
+      state.state === "ok" && [...state.profile.delegable].sort(),
+      ["RULE-ASK-ADD-DEPENDENCY", "RULE-GIT-STAGE-ALL"],
+      "the wizard delegates the two reviewed low-risk asks by default",
+    );
     assert.equal(existsSync(supervisorCredentialsPath(dir)), false, "the saved key is removed");
     assert.match(res.output, /Removed the saved API key/);
   } finally {

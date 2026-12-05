@@ -3,7 +3,14 @@ import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import type { PolicyRule, RuleContext } from "../../core/src/index.ts";
 import { DEFAULT_SAFETY_RULES, createSafetyRules, deepFreeze, type SafetyRuleOptions } from "./default-rules.ts";
-import { argv, argvVariants, gitSubcommand, runsDecodedText, setsHooksPath } from "./command-checks.ts";
+import {
+  addedDependencies,
+  argv,
+  argvVariants,
+  gitSubcommand,
+  runsDecodedText,
+  setsHooksPath,
+} from "./command-checks.ts";
 import { matchesAnyGlob } from "./glob.ts";
 import { splitShellSegments } from "./shell.ts";
 
@@ -352,14 +359,14 @@ export const EXTENDED_RULES: readonly PolicyRule[] = deepFreeze([
   },
   {
     id: "RULE-GIT-STAGE-ALL",
-    name: "Warn on staging everything",
+    name: "Ask before staging everything",
     description: "`git add -A` / `git add .` sweeps in unrelated files and secrets.",
     event: "PreToolUse",
     category: "git",
     targetTools: ["Bash"],
-    action: "INSTRUCT",
+    action: "REQUIRE_MANUAL_APPROVAL",
     message:
-      "Stage files by name. `git add -A` or `git add .` can sweep in unrelated changes, build output or secrets.",
+      "`git add -A` or `git add .` can sweep in unrelated changes, build output or secrets. Stage files by name, or wait for the developer to approve.",
     check: (ctx) => {
       const sub = firstSub(ctx, (s) => {
         const g = gitSubcommand(s);
@@ -368,7 +375,7 @@ export const EXTENDED_RULES: readonly PolicyRule[] = deepFreeze([
       return sub
         ? {
             message:
-              "Stage files by name: `git add -A` / `git add .` can sweep in unrelated changes, build output or secrets.",
+              "`git add -A` / `git add .` can sweep in unrelated changes, build output or secrets. Stage files by name, or wait for the developer to approve.",
           }
         : null;
     },
@@ -489,6 +496,27 @@ export const EXTENDED_RULES: readonly PolicyRule[] = deepFreeze([
       /\balter\s+table\b[\s\S]*\b(drop|rename)\b/i.test(ctx.command ?? "")
         ? { message: "Schema change run ad hoc: put it in a migration file so it is reviewed and reproducible." }
         : null,
+  },
+  {
+    id: "RULE-ASK-ADD-DEPENDENCY",
+    name: "Ask before adding a dependency",
+    description:
+      "A new package is a design decision: more code to trust, a licence and a supply chain. npm, pnpm, yarn, bun, pip, uv, poetry, cargo, go, composer and dotnet. Restoring the lockfile is not adding.",
+    event: "PreToolUse",
+    category: "packages",
+    targetTools: ["Bash"],
+    action: "REQUIRE_MANUAL_APPROVAL",
+    message: "Adding a dependency is a design decision. Developer approval required.",
+    check: (ctx) => {
+      for (const sub of ctx.subCommands) {
+        const names = addedDependencies(sub);
+        if (names.length)
+          return {
+            message: `Adding a dependency (${names.join(", ")}) is a design decision. Developer approval required. (Triggered by command: '${sub}')`,
+          };
+      }
+      return null;
+    },
   },
   {
     id: "RULE-PKG-PUBLISH",

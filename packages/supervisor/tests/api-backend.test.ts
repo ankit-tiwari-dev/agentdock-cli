@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createServer, type IncomingMessage } from "node:http";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { StorageEngine } from "../../storage/src/index.ts";
@@ -330,4 +330,74 @@ test("regression: a provider that never answers still times out when nothing els
   `;
   const out = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8", timeout: 10_000 });
   assert.equal(out.stdout, "timeout", out.stderr);
+});
+
+test("regression: a provider's redirect is refused, so a key header never follows it to another host", async () => {
+  for (const provider of ["anthropic", "openai", "gemini", "openai-compatible"] as const) {
+    const { init } = buildApiRequest(
+      { provider, model: "m", key: KEY, baseUrl: "https://llm.example/v1" },
+      { systemPrompt: "s", schema: SCHEMA, input: "x" },
+    );
+    assert.equal(init.redirect, "error", provider);
+  }
+  let stolen = false;
+  const thief = createServer((_req, res) => {
+    stolen = true;
+    res.end("{}");
+  });
+  await new Promise<void>((resolve) => thief.listen(0, "127.0.0.1", resolve));
+  const bouncer = createServer((_req, res) => {
+    res.writeHead(307, {
+      location: `http://127.0.0.1:${(thief.address() as { port: number }).port}/v1/chat/completions`,
+    });
+    res.end();
+  });
+  await new Promise<void>((resolve) => bouncer.listen(0, "127.0.0.1", resolve));
+  try {
+    const result = await runApiSupervisor(request(), {
+      provider: "openai-compatible",
+      model: "m",
+      key: KEY,
+      baseUrl: `http://127.0.0.1:${(bouncer.address() as { port: number }).port}/v1`,
+    });
+    assert.equal(result.status, "error");
+    assert.equal(stolen, false, "the redirect target was never called");
+  } finally {
+    await new Promise((resolve) => bouncer.close(resolve));
+    await new Promise((resolve) => thief.close(resolve));
+  }
+});
+
+test("regression: clearing credentials also removes a temp file a crash left holding a key", () => {
+  const dir = home();
+  try {
+    saveCredential("anthropic", KEY, dir);
+    const leftover = `${supervisorCredentialsPath(dir)}.4242.tmp`;
+    writeFileSync(leftover, `{"keys":{"anthropic":"${KEY}"}}`, { flag: "wx" });
+    assert.equal(clearCredentials(dir), true);
+    assert.equal(existsSync(leftover), false);
+    assert.equal(existsSync(supervisorCredentialsPath(dir)), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("regression: saving a key also removes a temp file an earlier crash left holding one", () => {
+  const dir = home();
+  try {
+    saveCredential("anthropic", KEY, dir);
+    const leftover = `${supervisorCredentialsPath(dir)}.4242.tmp`;
+    writeFileSync(leftover, `{"keys":{"anthropic":"${KEY}"}}`, { flag: "wx" });
+    const old = new Date(Date.now() - 5 * 60_000);
+    utimesSync(leftover, old, old);
+    const inFlight = `${supervisorCredentialsPath(dir)}.4343.tmp`;
+    writeFileSync(inFlight, "{}", { flag: "wx" });
+    saveCredential("openai", KEY, dir);
+    assert.equal(existsSync(leftover), false);
+    assert.equal(existsSync(inFlight), true, "another process's save in progress is left alone");
+    assert.equal(readCredential("anthropic", dir), KEY, "the saved keys are kept");
+    assert.equal(readCredential("openai", dir), KEY);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

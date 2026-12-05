@@ -1,6 +1,7 @@
 import { existsSync, statSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import {
+  DELEGATION_CANDIDATES,
   baseUrlProblem,
   isValidEnvName,
   isValidModel,
@@ -78,7 +79,7 @@ export async function runSetupWizard(
     harness: "claude" as const,
     models: {},
     refine: "first-prompt" as const,
-    delegable: [],
+    delegable: [...DELEGATION_CANDIDATES],
     configuredAt: context.now ?? Date.now(),
   };
   const way = context.claudePath
