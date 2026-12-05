@@ -795,6 +795,24 @@ test("regression: a recursive read through $(...) or backticks, or of a leftover
   }
 });
 
+test("regression: a glob that matches only a leftover temp key file is denied too", () => {
+  const home = mkdtempSync(join(tmpdir(), "cp-cred-glob-")).split("\\").join("/");
+  try {
+    withHome(home, () => {
+      const engine = new PolicyEngine();
+      expectDecision(
+        engine,
+        [`cat ${home}/*.tmp`, `cat ${home}/*.json.*`, `head -c 999 ${home}/*.[0-9]*.tmp`],
+        "DENY",
+        "RULE-BLOCK-SUPERVISOR-CREDENTIALS",
+      );
+      expectDecision(engine, ["cat src/*.tmp", "cat ./*.json.*"], "ALLOW");
+    });
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("regression: agents cannot print the environment variable a Supervisor profile names as its key", () => {
   const home = mkdtempSync(join(tmpdir(), "cp-cred-env-")).split("\\").join("/");
   try {

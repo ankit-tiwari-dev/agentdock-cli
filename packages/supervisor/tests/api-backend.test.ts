@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createServer, type IncomingMessage } from "node:http";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { StorageEngine } from "../../storage/src/index.ts";
@@ -377,6 +377,26 @@ test("regression: clearing credentials also removes a temp file a crash left hol
     assert.equal(clearCredentials(dir), true);
     assert.equal(existsSync(leftover), false);
     assert.equal(existsSync(supervisorCredentialsPath(dir)), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("regression: saving a key also removes a temp file an earlier crash left holding one", () => {
+  const dir = home();
+  try {
+    saveCredential("anthropic", KEY, dir);
+    const leftover = `${supervisorCredentialsPath(dir)}.4242.tmp`;
+    writeFileSync(leftover, `{"keys":{"anthropic":"${KEY}"}}`, { flag: "wx" });
+    const old = new Date(Date.now() - 5 * 60_000);
+    utimesSync(leftover, old, old);
+    const inFlight = `${supervisorCredentialsPath(dir)}.4343.tmp`;
+    writeFileSync(inFlight, "{}", { flag: "wx" });
+    saveCredential("openai", KEY, dir);
+    assert.equal(existsSync(leftover), false);
+    assert.equal(existsSync(inFlight), true, "another process's save in progress is left alone");
+    assert.equal(readCredential("anthropic", dir), KEY, "the saved keys are kept");
+    assert.equal(readCredential("openai", dir), KEY);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
