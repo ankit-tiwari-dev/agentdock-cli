@@ -1,4 +1,4 @@
-import { lstatSync, openSync, readSync, closeSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
 import { specPath } from "../../core/src/index.ts";
 import type { InputSection } from "./input.ts";
@@ -20,24 +20,29 @@ export const PROJECT_FILES: readonly { path: string; title: string; maxBytes: nu
 
 const READ_LIMIT = 256 * 1024;
 
+/** Refuse a symlink at open where the OS can; never wait on a FIFO an agent left in place of a file. */
+const OPEN_FLAGS = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+
 /**
- * A regular file inside the project, at most `READ_LIMIT` bytes read. A symlink is skipped: an agent could point
- * one at a file outside the project, such as the developer's credentials.
+ * A regular file inside the project, at most `READ_LIMIT` bytes read. A symlink is never followed: an agent could
+ * point one at a file outside the project, such as the developer's credentials. The file is opened first and read
+ * only through that handle, which must be the same regular file the path names, so swapping the path for a link
+ * after the check changes nothing.
  */
 function readRegularFile(full: string): string | null {
+  let fd: number | undefined;
   try {
-    const stat = lstatSync(full);
-    if (!stat.isFile()) return null;
-    const fd = openSync(full, "r");
-    try {
-      const buf = Buffer.alloc(Math.min(stat.size, READ_LIMIT));
-      const n = readSync(fd, buf, 0, buf.length, 0);
-      return buf.subarray(0, n).toString("utf8");
-    } finally {
-      closeSync(fd);
-    }
+    fd = openSync(full, OPEN_FLAGS);
+    const opened = fstatSync(fd);
+    const named = lstatSync(full);
+    if (!opened.isFile() || !named.isFile() || opened.ino !== named.ino || opened.dev !== named.dev) return null;
+    const buf = Buffer.alloc(Math.min(opened.size, READ_LIMIT));
+    const n = readSync(fd, buf, 0, buf.length, 0);
+    return buf.subarray(0, n).toString("utf8");
   } catch {
     return null;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
   }
 }
 
