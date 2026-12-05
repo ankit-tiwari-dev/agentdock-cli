@@ -347,3 +347,42 @@ test("regression: Claude Code waits longer for the tool-call hook than the judge
     `${spec?.timeoutSeconds} s`,
   );
 });
+
+test("regression: a verdict reused from the cache is audited too", async () => {
+  const home = temp("ctrlplane-home-");
+  const root = temp("ctrlplane-project-");
+  try {
+    writeProfile({ ...API_PROFILE, delegable: ["RULE-ASK-ADD-DEPENDENCY"] }, home);
+    mkdirSync(join(root, ".ctrlplane"));
+    new StorageEngine(auditDbPath(root)).close();
+    const p = rawProvider({ verdict: "ALLOW", reason: "zod is the validator D-12 names" });
+    const opts = { home, env: {}, fetch: p.fetch };
+    const bash = normalizeHookPayload(
+      "PreToolUse",
+      JSON.parse(toolCall(root, "Bash", { command: "npm install zod" })),
+      root,
+    );
+    await supervisePreToolUse(bash, root, DEPENDENCY_ASK, opts);
+    const again = await supervisePreToolUse(bash, root, DEPENDENCY_ASK, opts);
+    assert.ok(again.allow, "the cached ALLOW still applies");
+    assert.equal(p.calls(), 1);
+
+    const storage = new StorageEngine(auditDbPath(root));
+    try {
+      const runs = storage.listSupervisorRuns({ sessionId: "sess-1" });
+      assert.deepEqual(
+        runs.map((r) => [r.checkpoint, r.verdict]),
+        [
+          ["judge", "ALLOW"],
+          ["judge", "ALLOW"],
+        ],
+      );
+      assert.ok(runs.some((r) => /earlier verdict/.test(r.reason ?? "") && r.durationMs === 0));
+    } finally {
+      storage.close();
+    }
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
+  }
+});

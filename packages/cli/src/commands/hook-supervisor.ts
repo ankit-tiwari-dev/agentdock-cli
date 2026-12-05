@@ -6,6 +6,7 @@ import {
   filterQuestions,
   isValidSessionId,
   judgeToolCall,
+  modelFor,
   readProfile,
   readSessionState,
   recordRun,
@@ -35,23 +36,26 @@ export interface SuperviseOptions extends BackendOptions {
 type Run = { request: SupervisorRequest; result: SupervisorResult; verdict?: string; reason?: string };
 
 /** Writes one supervisor_runs row; an audit log that cannot be opened never changes what the developer sees. */
-function recordRefinement(projectRoot: string, sessionId: string | undefined, step: { run?: Run }): void {
-  if (!step.run) return;
+function audit(projectRoot: string, write: (storage: StorageEngine) => void): void {
   const dbPath = auditDbPath(projectRoot);
   if (!existsSync(dbPath)) return;
   let storage: StorageEngine | undefined;
   try {
     storage = new StorageEngine(dbPath);
-    recordRun(storage, step.run.request, step.run.result, {
-      sessionId,
-      verdict: step.run.verdict,
-      reason: step.run.reason,
-    });
+    write(storage);
   } catch {
     // The audit row is a record, not a gate.
   } finally {
     storage?.close();
   }
+}
+
+function recordRefinement(projectRoot: string, sessionId: string | undefined, step: { run?: Run }): void {
+  const run = step.run;
+  if (run)
+    audit(projectRoot, (storage) =>
+      recordRun(storage, run.request, run.result, { sessionId, verdict: run.verdict, reason: run.reason }),
+    );
 }
 
 /**
@@ -151,6 +155,22 @@ export async function supervisePreToolUse(
   });
   if (step.run)
     recordRefinement(projectRoot, sessionId, { run: { ...step.run, verdict: step.verdict, reason: step.reason } });
+  else if (step.cached && step.cacheKey) {
+    const cacheKey = step.cacheKey;
+    audit(projectRoot, (storage) =>
+      storage.addSupervisorRun({
+        sessionId,
+        checkpoint: "judge",
+        model: modelFor(profile.profile, "judge"),
+        status: "ok",
+        verdict: step.verdict,
+        reason: `Reused an earlier verdict for the same call: ${step.reason}`,
+        inputSha256: cacheKey,
+        inputBytes: 0,
+        durationMs: 0,
+      }),
+    );
+  }
   const why = step.reason ? `: ${step.reason}` : "";
   if (step.decision === "ALLOW")
     return {

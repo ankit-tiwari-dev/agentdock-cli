@@ -58,6 +58,8 @@ export interface JudgeStep {
   /** Why, for the developer; empty when the judge did not run. */
   reason: string;
   cached: boolean;
+  /** On a cache hit: the key it was found by, so the reuse can be audited without the input. */
+  cacheKey?: string;
   run?: { request: SupervisorRequest; result: SupervisorResult };
 }
 
@@ -174,7 +176,8 @@ export async function judgeToolCall(options: JudgeOptions): Promise<JudgeStep> {
   const sessionId = isValidSessionId(options.sessionId) ? options.sessionId : undefined;
   const cache = sessionId ? readVerdictCache(options.projectRoot, sessionId) : [];
   const hit = cache.find((c) => c.key === key);
-  if (hit) return { decision: decide(hit.verdict), verdict: hit.verdict, reason: hit.reason, cached: true };
+  if (hit)
+    return { decision: decide(hit.verdict), verdict: hit.verdict, reason: hit.reason, cached: true, cacheKey: key };
 
   if ("problem" in options.supervisor) return { ...ask, reason: options.supervisor.problem };
 

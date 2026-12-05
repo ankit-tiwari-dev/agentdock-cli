@@ -126,16 +126,26 @@ export function isForcePush(sub: string): boolean {
   return rest.some((x) => !x.startsWith("-") && x.startsWith("+") && x.length > 1);
 }
 
-const GLOBAL_FLAGS = new Set(["-g", "--global", "--user", "--system", "--root", "--target", "--prefix"]);
+const JS_GLOBAL_FLAGS = new Set(["-g", "--global", "--location=global"]);
+// For pip and uv these install outside the project; for npm `--prefix` is a project folder instead.
+const PY_GLOBAL_FLAGS = new Set(["--user", "--system", "--root", "--target", "--prefix"]);
 // Flags whose next word is a file, not a package: `pip install -r requirements.txt`, `-c constraints.txt`, `-e .`.
 const FILE_VALUE_FLAGS = new Set(["-r", "--requirement", "-c", "--constraint", "-e", "--editable"]);
+// npm, pnpm, yarn and bun flags whose next word names the project folder or workspace, not a package.
+const JS_FOLDER_FLAGS = new Set(["--prefix", "-C", "--dir", "--cwd", "--filter", "-F"]);
+const JS_ADD_VERBS: Record<string, readonly string[]> = {
+  npm: ["install", "i", "in", "add"],
+  pnpm: ["install", "i", "in", "add"],
+  bun: ["install", "i", "in", "add"],
+  yarn: ["add"],
+};
 
 /** The packages named after `at`: words that are not flags, a flag's file, or a local path. */
-function namedPackages(t: string[], at: number): string[] {
+function namedPackages(t: string[], at: number, valueFlags: ReadonlySet<string> = FILE_VALUE_FLAGS): string[] {
   const names: string[] = [];
   for (let i = at; i < t.length; i++) {
     const word = t[i];
-    if (FILE_VALUE_FLAGS.has(word)) {
+    if (valueFlags.has(word)) {
       i++;
       continue;
     }
@@ -151,13 +161,17 @@ function namedPackages(t: string[], at: number): string[] {
  * a global install is the job of RULE-PKG-GLOBAL-INSTALL.
  */
 export function addedDependencies(sub: string): string[] {
-  for (const t of argvVariants(sub)) {
-    if (t.some((w) => GLOBAL_FLAGS.has(w))) continue;
+  for (const variant of argvVariants(sub)) {
+    const t = variant[0] === "corepack" ? variant.slice(1) : variant;
+    const js = jsAddedDependencies(t);
+    if (js) {
+      if (js.length) return js;
+      continue;
+    }
+    if (t.some((w) => PY_GLOBAL_FLAGS.has(w))) continue;
     const [bin, verb, third] = t;
     let at = -1;
-    if (["npm", "pnpm", "bun"].includes(bin) && ["install", "i", "in", "add"].includes(verb)) at = 2;
-    else if (bin === "yarn" && verb === "add") at = 2;
-    else if (["pip", "pip3"].includes(bin) && verb === "install") at = 2;
+    if (["pip", "pip3"].includes(bin) && verb === "install") at = 2;
     else if (
       /^python(3(\.\d+)?)?$/.test(bin ?? "") &&
       verb === "-m" &&
@@ -173,6 +187,19 @@ export function addedDependencies(sub: string): string[] {
     if (at === -1) continue;
     const names = namedPackages(t, at);
     if (names.length) return names;
+  }
+  return [];
+}
+
+/** For npm, pnpm, yarn and bun: the packages added, with the verb found after any leading flags; null for other tools. */
+function jsAddedDependencies(t: string[]): string[] | null {
+  const verbs = JS_ADD_VERBS[t[0] ?? ""];
+  if (!verbs) return null;
+  if (t.some((w) => JS_GLOBAL_FLAGS.has(w))) return [];
+  for (let i = 1; i < t.length; i++) {
+    if (JS_FOLDER_FLAGS.has(t[i])) i++;
+    else if (!t[i].startsWith("-"))
+      return verbs.includes(t[i]) ? namedPackages(t, i + 1, new Set([...FILE_VALUE_FLAGS, ...JS_FOLDER_FLAGS])) : [];
   }
   return [];
 }
