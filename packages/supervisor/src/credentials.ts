@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { ctrlplaneHome, supervisorCredentialsPath } from "../../core/src/index.ts";
 import { PROVIDERS, type Provider } from "./profile.ts";
@@ -52,6 +52,7 @@ function write(file: CredentialsFile, home: string): void {
   writeFileSync(temp, JSON.stringify(file, null, 2) + "\n", { mode: 0o600 });
   renameSync(temp, path);
   if (process.platform !== "win32") chmodSync(path, 0o600);
+  removeLeftoverTemps(home, IN_FLIGHT_MS);
 }
 
 /** Why `key` cannot be saved, or null. It is never echoed back. */
@@ -83,8 +84,11 @@ export function hasCredentials(home: string = ctrlplaneHome()): boolean {
   }
 }
 
+/** A save in another process finishes well within this; a temp file older than it was left by a crash. */
+const IN_FLIGHT_MS = 60_000;
+
 /** A temp file a crash left between the write and the rename holds a key too. */
-function removeLeftoverTemps(home: string): void {
+function removeLeftoverTemps(home: string, olderThanMs = 0): void {
   const path = supervisorCredentialsPath(home);
   let names: string[];
   try {
@@ -93,8 +97,16 @@ function removeLeftoverTemps(home: string): void {
     return;
   }
   const prefix = `${basename(path)}.`;
-  for (const name of names)
-    if (name.startsWith(prefix) && name.endsWith(".tmp")) rmSync(join(dirname(path), name), { force: true });
+  for (const name of names) {
+    if (!name.startsWith(prefix) || !name.endsWith(".tmp")) continue;
+    const full = join(dirname(path), name);
+    try {
+      if (olderThanMs && Date.now() - statSync(full).mtimeMs < olderThanMs) continue;
+      rmSync(full, { force: true });
+    } catch {
+      // Another process removed or renamed it first.
+    }
+  }
 }
 
 /** Removes one provider's key, or every key; the file goes when it is empty. True when something was removed. */

@@ -491,7 +491,42 @@ Covers ISSUE.md I-11 (the verification report always says lint passed): lint now
 
 ## I-70 · FIXED · An ask earlier in the catalog hid a deny later in the same command
 
-- **Symptoms:** `gh pr edit 1 --add-label exception-approved` is denied by the always-on `RULE-BLOCK-SELF-SIGNOFF`, but `git branch -D old && gh pr edit 1 --add-label exception-approved` only asked, with the reason "this git command discards work". A developer approving that also let an agent sign off its own CONSTRAINTS.md exception. `git branch -D old && git push --force origin main` asked the same way instead of being denied.
+- **Symptoms:** `gh pr edit 1 --add-label exception-approved` is denied by the always-on `RULE-BLOCK-SELF-SIGNOFF`, but `git branch -D old && gh pr edit 1 --add-label exception-approved` only asked, with the reason "this git command discards work". A developer approving that also let an agent sign off its own CONSTRAINTS.md exception. `git stash drop; gh pr edit 1 --add-label exception-approved` asked the same way. A call with two asks, such as `sudo ls && git stash drop`, showed only the first reason, so approving it also approved discarding work the developer was never told about.
 - **Root cause:** `PolicyEngine.evaluate()` in `packages/policy-engine/src/evaluator.ts` returned on the first rule whose action was an ask or a deny, so the catalog order decided which one a chained command got.
-- **Fix:** every rule runs; the strictest match wins and a deny stops the scan. An ask now reports every ask rule it matched in `askRuleIds`, so a Supervisor can only judge a call whose asks are all delegable (D-25).
-- **Verification:** `regression: a deny later in the catalog is not hidden by an earlier ask in the same command` in `packages/policy-engine/tests/bypass-regressions.test.ts` got `REQUIRE_MANUAL_APPROVAL` from `RULE-GIT-DISCARD-WORK` before the fix and `DENY` from `RULE-BLOCK-SELF-SIGNOFF` after; a second test checks `askRuleIds`.
+- **Fix:** every rule runs; the strictest match wins and a deny stops the scan. An ask now reports every ask rule it matched in `askRuleIds`, so a Supervisor can only judge a call whose asks are all delegable (D-25), and its reason lists every one of them.
+- **Verification:** `regression: a deny later in the catalog is not hidden by an earlier ask in the same command` in `packages/policy-engine/tests/bypass-regressions.test.ts` got `REQUIRE_MANUAL_APPROVAL` from `RULE-GIT-DISCARD-WORK` before the fix and `DENY` from `RULE-BLOCK-SELF-SIGNOFF` after; `regression: approving a call with two asks shows the developer both reasons` failed before its fix; a third test checks `askRuleIds`.
+
+## I-71 · FIXED · A provider redirect could carry the Supervisor's API key to another host
+
+- **Symptoms:** a provider URL that answered with a redirect sent the request on to the new host with its `x-api-key` or `x-goog-api-key` header.
+- **Root cause:** `buildApiRequest()` in `packages/supervisor/src/api.ts` left `fetch` on its default `redirect: "follow"`, and Node's `fetch` strips only `Authorization` on a cross-host redirect, not custom key headers.
+- **Fix:** `redirect: "error"`: a provider that redirects is a failed Supervisor call.
+- **Verification:** `regression: a provider's redirect is refused, so a key header never follows it to another host` in `packages/supervisor/tests/api-backend.test.ts`: a bouncer server redirects to a second server, which is never called.
+
+## I-72 · FIXED · A temp file left by a crash kept the API key on disk, readable by name or glob
+
+- **Symptoms:** a crash between writing `credentials.json.<pid>.tmp` and renaming it left a full copy of the keys. `supervisor off --clear-credentials` did not remove it, a later save did not either, and agents could read it: by name (`head ~/.ctrlplane/credentials.json.4242.tmp`) or by a glob that matched it but not `credentials.json` (`cat ~/.ctrlplane/*.tmp`).
+- **Root cause:** `packages/supervisor/src/credentials.ts` never looked for leftover temp files, and `RULE-BLOCK-SUPERVISOR-CREDENTIALS` matched only the file itself: `isInside(p, file)` for named paths, and `globMayReach(p, [sample])` with `credentials.json` as the only sample.
+- **Fix:** `removeLeftoverTemps()` runs when every key is cleared, and after each save for temp files older than a minute (a save in progress in another process is left alone). `isFileOrItsTemp()` covers a named temp file, and `shellReachesFile()` also tests a glob against a temp-shaped sample.
+- **Verification:** `regression: clearing credentials also removes a temp file a crash left holding a key` and `regression: saving a key also removes a temp file an earlier crash left holding one` in `packages/supervisor/tests/api-backend.test.ts`; `regression: a glob that matches only a leftover temp key file is denied too` and the temp-file case of the next entry's test in `packages/policy-engine/tests/bypass-regressions.test.ts`. Each failed on the code before its fix.
+
+## I-73 · FIXED · A recursive read through `$(...)` or backticks could reach the credentials file
+
+- **Symptoms:** `grep -r sk- $(echo ~/.ctrlplane/..)` and the same with backticks, `"$(dirname ...)"` or `$(pwd)` after a `cd` were allowed, though `grep -r sk- ~/.ctrlplane` is denied.
+- **Root cause:** `shellReachesFile()` in `packages/policy-engine/src/command-checks.ts` resolved each word as a path, and a substitution's output cannot be known before the shell runs it.
+- **Fix:** `substitutionMayReach()`: a recursive reader whose argument is a substitution is treated as reaching the file when a word inside it points outside the project, at the file's folder or above it. `rm`, `chmod` and similar on a folder above the file are not reads (`NON_READING_BINS`).
+- **Verification:** `regression: a recursive read through $(...) or backticks, or of a leftover temp key file, is denied` and `regression: removing or chmod-ing a folder above the credentials file is not a read of it` in `packages/policy-engine/tests/bypass-regressions.test.ts`; substitutions that stay in the project (`$(git ls-files src)`) are still allowed.
+
+## I-74 · FIXED · A secret typed into a refined prompt was saved in a session file git did not ignore
+
+- **Symptoms:** with the refiner on, `task: deploy with token ghp_…` sent a redacted prompt to the Supervisor, but `.ctrlplane/supervisor/sessions/<session>.json` held the token as typed. The `.gitignore` that `ctrlplane init` writes does not list `supervisor/`, so `git add -A` would commit it.
+- **Root cause:** `writeSessionState()` in `packages/supervisor/src/session-state.ts` saved the prompt, replies, questions, draft and approved spec without redaction, and nothing kept the folder out of git.
+- **Fix:** every text field is redacted before the file is written (D-4), and `.ctrlplane/supervisor/.gitignore` (`*`) is created if missing, which also covers projects set up before this change. A `skip` after a redacted prompt sends the agent the redacted text.
+- **Verification:** `regression: a secret typed into a prompt is not saved, and the session files are ignored by git` in `packages/supervisor/tests/refiner.test.ts` found the token in the file before the fix; it also runs `git check-ignore` on the file.
+
+## I-75 · FIXED · A slash command typed while a refinement waited was sent to the Supervisor as a reply
+
+- **Symptoms:** while questions or a draft were waiting, typing `/next` sent it to the Supervisor as the developer's answer and held it again; the command never ran until the developer typed `skip` or `cancel`.
+- **Root cause:** `refinePrompt()` in `packages/supervisor/src/refiner.ts` left slash commands alone only when no refinement was waiting.
+- **Fix:** a slash command always passes through untouched, and a waiting refinement keeps waiting.
+- **Verification:** `regression: a slash command typed while a refinement waits runs, and the refinement keeps waiting` in `packages/supervisor/tests/refiner.test.ts` failed before the fix.
