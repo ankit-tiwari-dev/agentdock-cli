@@ -16,9 +16,9 @@ import { isValidSessionId, sessionStateDir } from "./session-state.ts";
 /** The whole judge call; the PreToolUse hook is installed with room to spare. */
 export const JUDGE_BUDGET_MS = 40_000;
 /** Verdicts kept per session, newest first; an older call is simply judged again. */
-export const MAX_CACHED_VERDICTS = 200;
+const MAX_CACHED_VERDICTS = 200;
 
-export const JUDGE_SCHEMA: JsonSchema = {
+const JUDGE_SCHEMA: JsonSchema = {
   type: "object",
   properties: {
     verdict: { type: "string", enum: ["ALLOW", "DENY", "ASK"] },
@@ -28,7 +28,7 @@ export const JUDGE_SCHEMA: JsonSchema = {
   additionalProperties: false,
 };
 
-export const JUDGE_INSTRUCTIONS = [
+const JUDGE_INSTRUCTIONS = [
   "Checkpoint: a coding agent wants to run the tool call below, and a safety rule paused it for approval. Decide it as the developer's tech lead would.",
   'Answer "ALLOW" only when the project\'s written decisions, the approved task spec or plain good practice clearly support the call, and nothing in it reaches beyond what the rule describes.',
   'Answer "DENY" when the call goes against a written decision (cite it, such as D-15 or CLAUDE.md) or would stage, add or expose something that does not belong: secrets, build output, unrelated changes, an unknown or typo-squatted package.',
@@ -74,7 +74,7 @@ interface CachedVerdict {
  * The same call with the same rules, seeing the same working tree, gets the same verdict without a second model call.
  * The tree is part of the key for staging everything: a new `.env` must not ride on an earlier ALLOW.
  */
-export function verdictKey(
+function verdictKey(
   toolName: string,
   toolInput: Record<string, unknown>,
   ruleIds: readonly string[],
