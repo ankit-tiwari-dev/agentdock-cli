@@ -1,5 +1,5 @@
-import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { ctrlplaneHome, supervisorCredentialsPath } from "../../core/src/index.ts";
 import { PROVIDERS, type Provider } from "./profile.ts";
 
@@ -83,8 +83,23 @@ export function hasCredentials(home: string = ctrlplaneHome()): boolean {
   }
 }
 
+/** A temp file a crash left between the write and the rename holds a key too. */
+function removeLeftoverTemps(home: string): void {
+  const path = supervisorCredentialsPath(home);
+  let names: string[];
+  try {
+    names = readdirSync(dirname(path));
+  } catch {
+    return;
+  }
+  const prefix = `${basename(path)}.`;
+  for (const name of names)
+    if (name.startsWith(prefix) && name.endsWith(".tmp")) rmSync(join(dirname(path), name), { force: true });
+}
+
 /** Removes one provider's key, or every key; the file goes when it is empty. True when something was removed. */
 export function clearCredentials(home: string = ctrlplaneHome(), provider?: Provider): boolean {
+  if (!provider) removeLeftoverTemps(home);
   let file: CredentialsFile;
   try {
     file = read(home);
