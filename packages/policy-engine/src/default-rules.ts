@@ -16,6 +16,7 @@ import {
   isHardReset,
   isInside,
   readsSensitiveFile,
+  isFileOrItsTemp,
   shellReachesFile,
   shellTouchesProtected,
   stopsDaemon,
@@ -347,7 +348,7 @@ export function createSafetyRules(options: SafetyRuleOptions = {}): PolicyRule[]
         const file = supervisorCredentialsPath();
         const root = ctx.projectRoot;
         const searches = ctx.canonicalVerb === "file_list";
-        const hit = ctx.filePaths.find((p) => isInside(p, file, root) || (searches && isInside(file, p, root)));
+        const hit = ctx.filePaths.find((p) => isFileOrItsTemp(p, file, root) || (searches && isInside(file, p, root)));
         if (hit)
           return {
             message: `Access Denied: the Supervisor's API key belongs to the developer; agents may not read or copy it. (Target: '${hit}')`,
