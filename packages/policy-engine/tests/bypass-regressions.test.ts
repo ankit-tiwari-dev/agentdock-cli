@@ -741,6 +741,27 @@ test("regression: agents can never read, copy or search the Supervisor's credent
   }
 });
 
+test("regression: removing or chmod-ing a folder above the credentials file is not a read of it", () => {
+  const home = mkdtempSync(join(tmpdir(), "cp-cred-rm-")).split("\\").join("/");
+  try {
+    withHome(home, () => {
+      const engine = new PolicyEngine();
+      for (const command of ["rm -rf /", `rm -r ${home}/..`, `chmod -R u+w ${home}/..`]) {
+        const res = engine.evaluate({
+          event: "PreToolUse",
+          toolName: "Bash",
+          toolInput: { command },
+          projectRoot: ROOT,
+        });
+        assert.notEqual(res.matchedRuleId, "RULE-BLOCK-SUPERVISOR-CREDENTIALS", command);
+      }
+      expectDecision(engine, [`grep -r sk- ${home}/..`], "DENY", "RULE-BLOCK-SUPERVISOR-CREDENTIALS");
+    });
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("regression: agents cannot print the environment variable a Supervisor profile names as its key", () => {
   const home = mkdtempSync(join(tmpdir(), "cp-cred-env-")).split("\\").join("/");
   try {

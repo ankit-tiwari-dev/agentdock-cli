@@ -106,8 +106,16 @@ test("credentials.json holds the key only in the user's home, owner-only, and go
     assert.equal(clearCredentials(dir), true);
     assert.equal(existsSync(path), false, "an empty credentials file is removed");
     assert.equal(clearCredentials(dir), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
-    writeFileSync(path, `{"keys":{"anthropic":"${KEY}"`);
+test("an unreadable credentials.json is an error that never shows the key, and clearing removes it whole", () => {
+  const dir = home();
+  try {
+    const path = supervisorCredentialsPath(dir);
+    writeFileSync(path, `{"keys":{"anthropic":"${KEY}"`, { flag: "wx" });
     assert.throws(
       () => readCredential("anthropic", dir),
       (err: Error) => /not valid JSON/.test(err.message) && !err.message.includes(KEY),

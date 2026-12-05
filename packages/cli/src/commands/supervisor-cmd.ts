@@ -179,7 +179,7 @@ async function scriptedSetup(args: string[], options: SupervisorCommandOptions):
       return usage("--base-url is only for --provider openai-compatible.");
     profile.api = {
       provider: apiProvider,
-      ...(apiProvider === "openai-compatible" && baseUrl ? { baseUrl: baseUrl.replace(/\/+$/, "") } : {}),
+      ...(apiProvider === "openai-compatible" && baseUrl ? { baseUrl: trimTrailingSlashes(baseUrl) } : {}),
       ...(keyEnv ? { keyEnv } : {}),
     };
     if (fromStdin) {
@@ -254,4 +254,10 @@ export async function handleSupervisorCommand(
     return { output: `${text}\n${checked.output}`, exitCode: checked.exitCode };
   }
   return usage(sub ? `Unknown sub-command '${sub}'.` : "Missing sub-command.");
+}
+
+function trimTrailingSlashes(url: string): string {
+  let end = url.length;
+  while (end > 0 && url[end - 1] === "/") end--;
+  return url.slice(0, end);
 }
