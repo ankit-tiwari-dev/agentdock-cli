@@ -1,8 +1,20 @@
 import { existsSync } from "node:fs";
 import { auditDbPath, type AgentHookPayload, type HookVerdictResponse } from "../../../core/src/index.ts";
 import { needsToolSupervision } from "./tool-supervision-gate.ts";
+import type { ContextKind } from "../../../storage/src/index.ts";
 import { StorageEngine } from "../../../storage/src/index.ts";
 import {
+  MAX_STOP_BLOCKS,
+  answerMessage,
+  answerTurnQuestion,
+  driftMessage,
+  explanationMessage,
+  headCommit,
+  readVerdictCache,
+  stopStateFor,
+  turnWork,
+  verifyTurn,
+  type StopState,
   filterQuestions,
   isValidSessionId,
   judgeToolCall,
@@ -33,6 +45,21 @@ export interface SuperviseOptions extends BackendOptions {
 }
 
 type Run = { request: SupervisorRequest; result: SupervisorResult; verdict?: string; reason?: string };
+
+/** Adds a context entry for the dashboard and later sessions; like the audit row, it is a record, not a gate. */
+function recordContext(projectRoot: string, sessionId: string, kind: ContextKind, body: string): void {
+  const dbPath = auditDbPath(projectRoot);
+  if (!existsSync(dbPath)) return;
+  let storage: StorageEngine | undefined;
+  try {
+    storage = new StorageEngine(dbPath);
+    storage.addContextEntry({ sessionId, kind, body });
+  } catch {
+    // A locked audit log loses the entry, never the verdict.
+  } finally {
+    storage?.close();
+  }
+}
 
 /** Writes one supervisor_runs row; an audit log that cannot be opened never changes what the developer sees. */
 function recordRefinement(projectRoot: string, sessionId: string | undefined, step: { run?: Run }): void {
@@ -69,15 +96,21 @@ export async function superviseUserPrompt(
   if (profile.state !== "ok" || !profile.profile.enabled) return {};
   const sessionId = payload.sessionId;
 
+  const before = readSessionState(projectRoot, sessionId);
   const step = await refinePrompt({
     prompt: payload.prompt,
     projectRoot,
     profile: profile.profile,
-    state: readSessionState(projectRoot, sessionId),
+    state: before,
     supervisor: supervisorFor(profile.profile, options),
     now: options.now,
   });
   recordRefinement(projectRoot, sessionId, step);
+  // The verifier compares the session's work with the commit it started from.
+  if (!step.state.baseCommit) step.state.baseCommit = headCommit(projectRoot);
+  const approved = step.state.approvedSpec;
+  if (approved && approved.approvedAt !== before.approvedSpec?.approvedAt)
+    recordContext(projectRoot, sessionId, "refined_spec", approved.text);
 
   try {
     writeSessionState(projectRoot, step.state, options.now);
@@ -160,4 +193,92 @@ export async function supervisePreToolUse(
   if (step.decision === "DENY") return { deny: `The Supervisor refused this call${why}` };
   if (step.verdict === "ASK") return { askNote: `The Supervisor left this to you${why}` };
   return step.reason ? { askNote: `The Supervisor could not decide (${step.reason}).` } : {};
+}
+
+/** What Layer 2 does when the agent stops: let it, send it back to work, and tell the developer what happened. */
+export interface StopSupervision {
+  /** Keep the agent working; it reads this. */
+  block?: string;
+  /** For the developer only. */
+  systemMessage?: string;
+}
+
+/**
+ * The Stop checkpoints (D-30): the question check, then the verifier with its explanation. They run only for Claude
+ * Code, never in CI, and the stop is blocked at most `MAX_STOP_BLOCKS` times per developer prompt. A failure never
+ * blocks: the agent stops and the developer gets a note.
+ */
+export async function superviseStop(
+  payload: AgentHookPayload,
+  projectRoot: string,
+  verdict: HookVerdictResponse,
+  options: SuperviseOptions = {},
+): Promise<StopSupervision> {
+  if (payload.hookEventName !== "Stop" || payload.agent !== "claude-code" || options.ci) return {};
+  // Layer 1 already keeps the agent working; adding to it would only stack reasons.
+  if (verdict.decision === "DENY" || verdict.decision === "REQUIRE_MANUAL_APPROVAL") return {};
+  if (!isValidSessionId(payload.sessionId)) return {};
+  const profile = readProfile(options.home);
+  if (profile.state !== "ok" || !profile.profile.enabled) return {};
+  const sessionId = payload.sessionId;
+  const state = readSessionState(projectRoot, sessionId);
+  const stop = stopStateFor(state);
+  const canBlock = stop.blocks < MAX_STOP_BLOCKS;
+  const supervisor = supervisorFor(profile.profile, options);
+  const approvedSpec = state.approvedSpec?.text;
+  const save = (next: StopState): boolean => {
+    try {
+      writeSessionState(projectRoot, { ...state, stop: next }, options.now);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  if (canBlock && payload.lastAssistantMessage) {
+    const step = await answerTurnQuestion({
+      message: payload.lastAssistantMessage,
+      projectRoot,
+      profile: profile.profile,
+      supervisor,
+      approvedSpec,
+    });
+    recordRefinement(projectRoot, sessionId, step);
+    // Unsaved, the block count could not stop a loop; the agent then stops and the developer sees the question.
+    if (step.answer && save({ ...stop, blocks: stop.blocks + 1 })) {
+      recordContext(
+        projectRoot,
+        sessionId,
+        "supervisor_question",
+        `Asked: ${payload.lastAssistantMessage.trimEnd().slice(-600)}\n\nAnswered (${step.answer.source}): ${step.answer.text}`,
+      );
+      return { block: answerMessage(step.answer) };
+    }
+  }
+
+  const work = turnWork(projectRoot, state.baseCommit);
+  // No changes since the session began, or none since the last check: nothing to verify, no model call.
+  if (!work || (!work.diff && !work.newFiles.length) || work.hash === stop.verifiedHash) return {};
+  if ("problem" in supervisor)
+    return { systemMessage: `[ctrlplane] The Supervisor could not check this turn (${supervisor.problem}).` };
+
+  const step = await verifyTurn({
+    work,
+    projectRoot,
+    profile: profile.profile,
+    supervisor,
+    approvedSpec,
+    decisions: readVerdictCache(projectRoot, sessionId).map((c) => `${c.verdict}: ${c.reason}`),
+  });
+  recordRefinement(projectRoot, sessionId, step);
+  if ("failed" in step)
+    return { systemMessage: `[ctrlplane] The Supervisor could not check this turn (${step.failed}).` };
+
+  if (step.verdict === "drifted" && canBlock && save({ ...stop, blocks: stop.blocks + 1, verifiedHash: work.hash }))
+    return { block: driftMessage(step.issues) };
+
+  save({ ...stop, verifiedHash: work.hash });
+  const message = explanationMessage(step, step.verdict === "drifted" ? step.issues : undefined);
+  recordContext(projectRoot, sessionId, "explanation", message);
+  return { systemMessage: message };
 }

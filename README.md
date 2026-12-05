@@ -190,6 +190,16 @@ Two ask rules are low-risk enough for the Supervisor to decide: adding a project
 
 Neither runs in CI. Each can take up to 40 seconds, so the tool-call hook waits up to 60: run `ctrlplane init` again in a project set up earlier.
 
+#### When the agent stops
+
+With a Supervisor chosen, each time Claude Code finishes a turn:
+
+- **A question at the end of its reply:** if your written decisions or the approved spec settle it, the Supervisor answers and the agent goes on. Otherwise you see the question as usual.
+- **The work is checked** when files changed since the last check: the diff since the session began, and new files, against the approved spec and your written decisions. Files such as `.env` or `*.pem` are named but never sent. Work that drifted (outside the spec, against a decision, a done-when criterion unmet) sends the agent back with what to fix, at most twice per prompt you send.
+- **You get a summary** in plain English: what changed and why, and what to check by hand. If the agent stopped with issues still open, it lists them.
+
+A turn with no edits costs no model call. A failure, a timeout or a missing key lets the agent stop, with a note. Nothing runs in CI. Both checks together stay within the Stop hook's 120 seconds.
+
 ## Development
 
 ```bash

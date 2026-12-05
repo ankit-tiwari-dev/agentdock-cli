@@ -379,3 +379,18 @@ One entry per decision: what we chose, why, and what we gave up. Append new entr
 - **Why:** a dependency and a broad `git add` are decisions a tech lead makes in seconds from the project's written rules, and stopping the developer for each one trains them to approve without reading. Questions the written decisions already answer cost the developer a context switch for nothing.
 - **Rules out:** delegating any other ask rule without adding it to `DELEGATION_CANDIDATES` in a reviewed change; answering some questions and leaving the rest; answering multi-select questions; a Supervisor failure allowing a call.
 - **Not yet confirmed:** that Claude Code applies `updatedInput.answers` without opening its question picker in an interactive session. If it does not, the fallback is a deny whose reason carries the answers.
+
+## D-30 · On Stop, the Supervisor answers a settled question or checks the work against the approved spec, then explains the turn; implements part of D-25
+
+- **Decision:**
+  - **When:** on a Claude Code `Stop` that Layer 1 lets end (not `SubagentStop`), with a Supervisor profile that is on and not in CI. `superviseStop()` in `packages/cli/src/commands/hook-supervisor.ts` runs it; the checkpoint code is `packages/supervisor/src/verifier.ts`.
+  - **Question check first:** the hook payload carries `lastAssistantMessage` (the end of the agent's reply, 8,000 characters, Stop only; nothing stores it and no transcript is read, so D-14 holds). Only a reply whose end contains a question mark goes to the model (`TURN_QUESTION_SCHEMA`, the `questions` model, 20 s). An answer with a written source blocks the stop with the answer for the agent, and the verifier waits for the next stop.
+  - **Verifier:** the work is `git diff` against the commit the session started from (recorded on its first prompt as `baseCommit`) plus up to 20 new files, `.ctrlplane/` excluded; files that may hold secrets are named, never sent. No base, no change since the session began, or the same work as the last check (`verifiedHash`): no model call. Otherwise `VERIFIER_SCHEMA`: `complete` or `drifted` with one to five issues, a plain-English explanation and what to check by hand, 80 s. It also reads the approved spec, the judge's verdicts for the session and `projectContextSections()`.
+  - **Blocks:** a drifted verdict or an answered question blocks the stop at most `MAX_STOP_BLOCKS` (2) times per developer prompt, counted in the session state and reset by the next prompt, well under Claude Code's own limit. A block that cannot be saved is not made.
+  - **The explanation** goes to the developer as `systemMessage`, after any note Layer 1 gave. Out of blocks, it lists the issues still open.
+  - **Context entries:** `refined_spec` (a spec approved with `go`), `explanation` and `supervisor_question` are written to `context_entries`. The context pack does not read them, so they never reach an agent.
+  - **Failure never blocks:** a timeout, an error or a missing key lets the agent stop, with a note. Every model call writes a `supervisor_runs` row.
+  - **Budgets:** 20 s + 80 s inside the 120 s `Stop` hook timeout.
+- **Why:** the developer reads the summary instead of the diff to know what happened, and drift is cheapest to fix while the agent still has the context. Checking only changed work keeps a conversation-only turn free.
+- **Rules out:** telling the agent through SessionStart context to ask via `AskUserQuestion`: context is information, never instructions, so plain-text questions are caught here instead; the verifier writing or running code; more than two blocks per prompt; verifying in CI.
+- **Not yet:** the session's change summary (D-23) is not built, so the verifier reads the diff itself.

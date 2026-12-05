@@ -28,6 +28,8 @@ export interface AgentHookPayload {
   source?: string;
   /** Stop: true when the agent is already continuing because a Stop hook blocked it. */
   stopHookActive?: boolean;
+  /** Stop: the agent's last reply, capped; only the Supervisor's question check reads it, nothing stores it. */
+  lastAssistantMessage?: string;
   /** Set when the call comes from a subagent rather than the main agent. */
   subagentId?: string;
 }
