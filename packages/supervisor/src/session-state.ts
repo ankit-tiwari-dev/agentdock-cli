@@ -31,9 +31,13 @@ export interface SessionState {
   prompts: number;
   pending?: PendingRefinement;
   /** The spec the developer approved with `go`, which the verifier later checks the work against. */
-  approvedSpec?: { text: string; approvedAt: number };
+  approvedSpec?: {
+    text: string;
+    approvedAt: number;
+    /** The prompt number of the developer's `go`. */ prompt?: number;
+  };
   /** The commit the session started from; the verifier compares the work against it. */
-  baseCommit?: string;
+  baseTree?: string;
   /** Stop checks since the developer's last prompt (`prompt` is that prompt's number in `prompts`). */
   stop?: StopState;
   updatedAt: number;
@@ -95,11 +99,13 @@ export function readSessionState(projectRoot: string, sessionId: string): Sessio
       pending: isPending(raw.pending) ? raw.pending : undefined,
       approvedSpec:
         approved && typeof approved.text === "string" && typeof approved.approvedAt === "number"
-          ? { text: approved.text, approvedAt: approved.approvedAt }
+          ? {
+              text: approved.text,
+              approvedAt: approved.approvedAt,
+              ...(typeof approved.prompt === "number" ? { prompt: approved.prompt } : {}),
+            }
           : undefined,
-      ...(typeof raw.baseCommit === "string" && /^[0-9a-f]{40,64}$/.test(raw.baseCommit)
-        ? { baseCommit: raw.baseCommit }
-        : {}),
+      ...(typeof raw.baseTree === "string" && /^[0-9a-f]{40,64}$/.test(raw.baseTree) ? { baseTree: raw.baseTree } : {}),
       ...(isStop(raw.stop)
         ? { stop: { prompt: raw.stop.prompt, blocks: raw.stop.blocks, verifiedHash: raw.stop.verifiedHash } }
         : {}),

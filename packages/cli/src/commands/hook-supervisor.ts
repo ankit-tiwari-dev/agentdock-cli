@@ -9,7 +9,7 @@ import {
   answerTurnQuestion,
   driftMessage,
   explanationMessage,
-  headCommit,
+  snapshotTree,
   readVerdictCache,
   stopStateFor,
   turnWork,
@@ -110,8 +110,8 @@ export async function superviseUserPrompt(
     now: options.now,
   });
   recordRefinement(projectRoot, sessionId, step);
-  // The verifier compares the session's work with the commit it started from.
-  if (!step.state.baseCommit) step.state.baseCommit = headCommit(projectRoot);
+  // The verifier compares the session's work with the working tree as it was at the session's first prompt.
+  if (!step.state.baseTree) step.state.baseTree = snapshotTree(projectRoot);
   const approved = step.state.approvedSpec;
   if (approved && approved.approvedAt !== before.approvedSpec?.approvedAt)
     recordContext(projectRoot, sessionId, "refined_spec", approved.text);
@@ -276,7 +276,7 @@ export async function superviseStop(
     }
   }
 
-  const work = turnWork(projectRoot, state.baseCommit);
+  const work = turnWork(projectRoot, state.baseTree);
   // No changes since the session began, or none since the last check: nothing to verify, no model call.
   if (!work || (!work.diff && !work.newFiles.length) || work.hash === stop.verifiedHash) return {};
   if ("problem" in supervisor)
@@ -289,6 +289,7 @@ export async function superviseStop(
     supervisor,
     approvedSpec,
     decisions: readVerdictCache(projectRoot, sessionId).map((c) => `${c.verdict}: ${c.reason}`),
+    laterPrompts: state.approvedSpec?.prompt === undefined ? 0 : state.prompts - state.approvedSpec.prompt,
   });
   recordRefinement(projectRoot, sessionId, step);
   if ("failed" in step)

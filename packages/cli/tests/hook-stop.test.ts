@@ -96,7 +96,10 @@ test("a drifted turn is sent back at most twice per prompt, then stops with the 
     const p = provider(drifted("one"), drifted("two"), drifted("three"), drifted("four"));
     const opts = { home: s.home, env: {}, fetch: p.fetch };
     await superviseUserPrompt(payload(s.root, "UserPromptSubmit", { prompt: "add export" }), s.root, opts);
-    assert.ok(readSessionState(s.root, "sess-1").baseCommit, "the prompt records the commit the session starts from");
+    assert.ok(
+      readSessionState(s.root, "sess-1").baseTree,
+      "the prompt records the working tree the session starts from",
+    );
 
     const stop = () => superviseStop(payload(s.root, "Stop"), s.root, ALLOW, opts);
     s.edit("export const a = 2;\n");

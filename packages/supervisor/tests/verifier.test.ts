@@ -8,7 +8,7 @@ import {
   MAX_STOP_BLOCKS,
   answerTurnQuestion,
   explanationMessage,
-  headCommit,
+  snapshotTree,
   mayAskQuestion,
   stopStateFor,
   turnWork,
@@ -58,11 +58,11 @@ function repo(): string {
   return root;
 }
 
-test("the work is the diff since the session's first commit plus new files; secrets files are never sent", () => {
+test("the work is the diff since the session began, new files included; secrets files are never sent", () => {
   const root = repo();
   try {
     assert.equal(turnWork(root, undefined), null, "no base, no verification");
-    const base = headCommit(root);
+    const base = snapshotTree(root);
     assert.match(base ?? "", /^[0-9a-f]{40}$/);
     const clean = turnWork(root, base);
     assert.deepEqual([clean?.diff, clean?.newFiles], ["", []]);
@@ -74,11 +74,10 @@ test("the work is the diff since the session's first commit plus new files; secr
     writeFileSync(join(root, ".ctrlplane", "x.json"), "{}");
     const work = turnWork(root, base);
     assert.match(work?.diff ?? "", /\+export const a = 2;/);
-    const files = work?.newFiles.join("\n") ?? "";
-    assert.match(files, /\+\+\+ new file b\.ts\nexport const b = 1;/);
-    assert.match(files, /new file \.env \(not sent: may hold secrets\)/);
-    assert.equal(files.includes("secret-value"), false);
-    assert.equal(files.includes(".ctrlplane"), false);
+    assert.match(work?.diff ?? "", /b\.ts[\s\S]*\+export const b = 1;/);
+    assert.deepEqual(work?.newFiles, ["changed .env (not sent: may hold secrets)"]);
+    assert.equal(work?.diff.includes("secret-value"), false);
+    assert.equal(work?.diff.includes(".ctrlplane"), false);
     assert.notEqual(work?.hash, clean?.hash);
 
     // A commit inside the session is still part of its work.
@@ -167,6 +166,48 @@ test("the verifier reads the spec and the work; a drift with nothing to fix coun
 
     const message = explanationMessage({ explanation: "Added CSV.", checkByHand: ["Large files"] }, ["Still JSON"]);
     assert.match(message, /Added CSV\.\n\nCheck by hand:\n- Large files\n\n.*after 2 tries:\n- Still JSON/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("regression: changes the developer made before the session are not counted as the agent's work", () => {
+  const root = repo();
+  try {
+    writeFileSync(join(root, "a.ts"), "export const a = 9; // the developer's own work in progress\n");
+    writeFileSync(join(root, "notes.md"), "the developer's notes\n");
+    const base = snapshotTree(root);
+    assert.match(base ?? "", /^[0-9a-f]{40}$/);
+    assert.deepEqual(turnWork(root, base)?.diff, "", "nothing has changed since the session began");
+
+    writeFileSync(join(root, "b.ts"), "export const b = 1;\n");
+    const work = turnWork(root, base);
+    assert.match(work?.diff ?? "", /\+export const b = 1;/);
+    assert.equal(work?.diff.includes("a = 9"), false);
+    assert.equal(work?.diff.includes("notes.md"), false);
+    assert.equal(
+      execFileSync("git", ["status", "--porcelain"], { cwd: root, encoding: "utf8" }).includes("A "),
+      false,
+      "the real index is untouched",
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("regression: requests made after the spec was approved widen its scope for the verifier", async () => {
+  const root = repo();
+  try {
+    const f = fake({ verdict: "complete", issues: [], explanation: "x", checkByHand: [] });
+    await verifyTurn({
+      work: { hash: "h", diff: "+x", newFiles: [] },
+      projectRoot: root,
+      profile: PROFILE,
+      supervisor: f.supervisor,
+      approvedSpec: "## Goal\nCSV export",
+      laterPrompts: 2,
+    });
+    assert.match(f.requests[0].input.text, /sent 2 more prompts/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
