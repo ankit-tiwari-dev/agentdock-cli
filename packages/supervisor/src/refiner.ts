@@ -187,7 +187,11 @@ export async function refinePrompt(options: RefineOptions): Promise<RefineStep> 
     if (pending.stage === "draft" && GO.test(prompt))
       return {
         outcome: { kind: "pass", context: approvedSpecContext(pending.draft) },
-        state: { ...base, pending: undefined, approvedSpec: { text: pending.draft, approvedAt: now } },
+        state: {
+          ...base,
+          pending: undefined,
+          approvedSpec: { text: pending.draft, approvedAt: now, prompt: base.prompts },
+        },
       };
   } else if (!triggers(prompt, options.state, options.profile)) {
     return { outcome: { kind: "pass" }, state: base };

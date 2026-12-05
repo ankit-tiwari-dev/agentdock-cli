@@ -544,3 +544,17 @@ Covers ISSUE.md I-11 (the verification report always says lint passed): lint now
 - **Root cause:** `supervisePreToolUse()` in `packages/cli/src/commands/hook-supervisor.ts` wrote a row only for a call that reached the model.
 - **Fix:** a cache hit writes a `judge` row with the verdict, a reason that says it was reused, the cache key as its input hash and a duration of 0.
 - **Verification:** `regression: a verdict reused from the cache is audited too` in `packages/cli/tests/hook-supervisor.test.ts` found one row instead of two before the fix.
+
+## I-78 · FIXED · The verifier judged the developer's own uncommitted work as the agent's
+
+- **Symptoms:** with uncommitted changes in the tree before a session began, the Stop verifier saw them in "the work" and could report them as drift, sending the agent back to "fix", that is undo, the developer's work in progress.
+- **Root cause:** `turnWork()` in `packages/supervisor/src/verifier.ts` diffed the working tree against the commit the session started from, and listed every untracked file as new.
+- **Fix:** `snapshotTree()` records the whole working tree, uncommitted and untracked files included, as a git tree through a throwaway index at the session's first prompt; the Stop diffs a second snapshot against it.
+- **Verification:** `regression: changes the developer made before the session are not counted as the agent's work` in `packages/supervisor/tests/verifier.test.ts`; on the old code the session base had no record of the uncommitted work. It also checks that the real index is untouched.
+
+## I-79 · FIXED · Work for a later request was judged against an earlier task's spec
+
+- **Symptoms:** after a spec was approved, a later prompt in the same session ("now add tests") produced work the verifier reported as outside the spec's scope, and the agent was sent back up to twice.
+- **Root cause:** `verifyTurn()` checked every Stop in the session against the approved spec, with no sign that the developer had asked for more since.
+- **Fix:** the approved spec records the prompt number of its `go`; when more prompts followed, the verifier is told how many and checks only listed and written decisions, not scope.
+- **Verification:** `regression: requests made after the spec was approved widen its scope for the verifier` in `packages/supervisor/tests/verifier.test.ts` failed before the fix.
