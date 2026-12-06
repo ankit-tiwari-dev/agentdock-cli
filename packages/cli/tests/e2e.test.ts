@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { handleInit } from "../src/commands/init.ts";
-import { handleSpecCommand } from "../src/commands/spec-cmd.ts";
-import { handleVerifyCommand } from "../src/commands/verify-cmd.ts";
-import { handleExplainCommand } from "../src/commands/explain-cmd.ts";
-import { handleAuditCommand } from "../src/commands/audit-cmd.ts";
+import { handleSpecCommand } from "../src/commands/spec.ts";
+import { handleVerifyCommand } from "../src/commands/verify.ts";
+import { handleExplainCommand } from "../src/commands/explain.ts";
+import { handleAuditCommand } from "../src/commands/audit.ts";
 import { SupervisorDaemon } from "../../daemon/src/index.ts";
 import { dispatchHook } from "../../agent-adapters/src/index.ts";
 import { rmSync, existsSync, mkdtempSync } from "node:fs";

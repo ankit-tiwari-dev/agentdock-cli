@@ -7,11 +7,11 @@ import {
   type AgentHookPayload,
   type HookVerdictResponse,
 } from "../../../core/src/index.ts";
-import { CRASH_HINT, recordCrashWhilePaused, safeMessage } from "./hook-crash.ts";
+import { CRASH_HINT, recordCrashWhilePaused, safeMessage } from "../hook/crash.ts";
 import { findProjectRoot } from "../../../daemon/src/lock.ts";
 import { CONTEXT_EVENTS } from "../../../core/src/index.ts";
-import type { PromptSupervision, StopSupervision, ToolSupervision } from "./hook-supervisor.ts";
-import { needsToolSupervision } from "./tool-supervision-gate.ts";
+import type { PromptSupervision, StopSupervision, ToolSupervision } from "../hook/supervisor-steps.ts";
+import { needsToolSupervision } from "../hook/tool-gate.ts";
 
 export interface HookRunOptions {
   agent?: string;
@@ -317,11 +317,11 @@ export async function handleHookCommand(eventName: string, args: string[] = []):
     agent,
     setupGate: async () => (await import("../../../supervisor/src/setup-gate.ts")).setupGateMessage({ ci: isCiMode() }),
     supervise: async (payload, root) =>
-      (await import("./hook-supervisor.ts")).superviseUserPrompt(payload, root, { ci: isCiMode() }),
+      (await import("../hook/supervisor-steps.ts")).superviseUserPrompt(payload, root, { ci: isCiMode() }),
     superviseStop: async (payload, root, verdict) =>
-      (await import("./hook-supervisor.ts")).superviseStop(payload, root, verdict, { ci: isCiMode() }),
+      (await import("../hook/supervisor-steps.ts")).superviseStop(payload, root, verdict, { ci: isCiMode() }),
     superviseTool: async (payload, root, verdict) =>
-      (await import("./hook-supervisor.ts")).supervisePreToolUse(payload, root, verdict, { ci: isCiMode() }),
+      (await import("../hook/supervisor-steps.ts")).supervisePreToolUse(payload, root, verdict, { ci: isCiMode() }),
     contextProvider: async (payload, root) =>
       (await import("../../../context/src/hook-context.ts")).contextForHook(payload, root),
   });

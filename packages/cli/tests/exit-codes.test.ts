@@ -4,8 +4,8 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runCli } from "../src/cli.ts";
-import { handleAuditCommand } from "../src/commands/audit-cmd.ts";
-import { handleSpecCommand } from "../src/commands/spec-cmd.ts";
+import { handleAuditCommand } from "../src/commands/audit.ts";
+import { handleSpecCommand } from "../src/commands/spec.ts";
 
 function project(): string {
   const dir = mkdtempSync(join(tmpdir(), "ctrlplane-exit-"));

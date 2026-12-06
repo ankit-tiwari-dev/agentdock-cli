@@ -1,24 +1,24 @@
 import { handleInit } from "./commands/init.ts";
-import { handleStartDaemon, handleStopDaemon, handleStatus, handleRunDaemon } from "./commands/daemon-cmd.ts";
-import { handleSpecCommand } from "./commands/spec-cmd.ts";
-import { handleVerifyCommand } from "./commands/verify-cmd.ts";
-import { handleExplainCommand } from "./commands/explain-cmd.ts";
-import { handleAuditCommand } from "./commands/audit-cmd.ts";
-import { handleHookCommand } from "./commands/hook-cmd.ts";
-import { handleCoachCommand } from "./commands/coach-cmd.ts";
-import { handleBacktraceCommand } from "./commands/backtrace-cmd.ts";
-import { handleCommitCommand } from "./commands/commit-cmd.ts";
-import { handlePauseCommand, handlePoliciesCommand, handleResumeCommand } from "./commands/policies-cmd.ts";
-import { handleCheckDesignCommand } from "./commands/check-design-cmd.ts";
-import { handleSupervisorCommand } from "./commands/supervisor-cmd.ts";
-import { failed, ok, type CommandResult } from "./commands/result.ts";
+import { handleStartDaemon, handleStopDaemon, handleStatus, handleRunDaemon } from "./commands/daemon.ts";
+import { handleSpecCommand } from "./commands/spec.ts";
+import { handleVerifyCommand } from "./commands/verify.ts";
+import { handleExplainCommand } from "./commands/explain.ts";
+import { handleAuditCommand } from "./commands/audit.ts";
+import { handleHookCommand } from "./commands/hook.ts";
+import { handleCoachCommand } from "./commands/coach.ts";
+import { handleBacktraceCommand } from "./commands/backtrace.ts";
+import { handleCommitCommand } from "./commands/commit.ts";
+import { handleCostCommand } from "./commands/cost.ts";
+import { handlePauseCommand, handlePoliciesCommand, handleResumeCommand } from "./commands/policies.ts";
+import { handleCheckDesignCommand } from "./commands/check-design.ts";
+import { handleSupervisorCommand } from "./commands/supervisor.ts";
+import { failed, ok, type CommandResult } from "./lib/result.ts";
 import {
   handleCapabilitiesCommand,
   handleContextCommand,
   handleHandoffCommand,
   handleMemoryCommand,
-} from "./commands/context-cmd.ts";
-import { calculateTurnCost } from "../../core/src/token-pricing.ts";
+} from "./commands/context.ts";
 
 function print(res: CommandResult): number {
   if (res.output) (res.exitCode === 2 ? console.error : console.log)(res.output);
@@ -78,28 +78,6 @@ function flagValue(args: string[], name: string): string | undefined {
   return i !== -1 ? args[i + 1] : undefined;
 }
 
-function costCommand(args: string[]): CommandResult {
-  const model = args[0] || "claude-3-5-sonnet";
-  const inputArg = args[1] ?? "1000";
-  const outputArg = args[2] ?? "500";
-  // Whole token counts only: parseInt would read "1e6" as 1 and "abc" as NaN.
-  if (!/^\d+$/.test(inputArg) || !/^\d+$/.test(outputArg)) {
-    return failed(
-      "Usage: ctrlplane cost <model> <input-tokens> <output-tokens>  (token counts are whole numbers, e.g. 1000000)",
-    );
-  }
-  const breakdown = calculateTurnCost({
-    modelName: model,
-    inputTokens: Number(inputArg),
-    outputTokens: Number(outputArg),
-  });
-  const lines = [`Estimated Cost (${breakdown.model}): ${breakdown.formattedCost} (${breakdown.totalTokens} tokens)`];
-  if (breakdown.unknownModel) {
-    lines.push(`WARNING: unknown model '${breakdown.model}': no price in the catalog, estimated at the default rate.`);
-  }
-  return ok(lines.join("\n"));
-}
-
 /**
  * Every `ctrlplane` command. Each returns a CommandResult, so a handler that fails has to say so in its exit code;
  * a string or a bare number does not type-check here. CLI_COMMAND_SAFETY must classify every key (command-safety.test.ts).
@@ -137,7 +115,7 @@ export const COMMANDS: Readonly<Record<string, (args: string[]) => CommandResult
   coach: (args) => handleCoachCommand(args),
   backtrace: (args) => handleBacktraceCommand(args[0]),
   commit: (args) => handleCommitCommand(args),
-  cost: costCommand,
+  cost: handleCostCommand,
   hook: async (args) => ({ output: "", exitCode: await handleHookCommand(args[0] || "PreToolUse", args.slice(1)) }),
   help: () => ok(HELP),
 };

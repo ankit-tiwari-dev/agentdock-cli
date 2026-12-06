@@ -3,7 +3,7 @@ const args = process.argv.slice(2);
 
 // Hooks run on every agent tool call, so they skip loading the rest of the CLI.
 if (args[0] === "hook") {
-  const { handleHookCommand } = await import("./commands/hook-cmd.ts");
+  const { handleHookCommand } = await import("./commands/hook.ts");
   handleHookCommand(args[1] || "PreToolUse", args.slice(2))
     .then((code) => process.exit(code))
     .catch((err) => {

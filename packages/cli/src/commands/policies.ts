@@ -1,3 +1,4 @@
+// The `ctrlplane policies`, `pause` and `resume` commands.
 import { resolve } from "node:path";
 import {
   buildProjectEngine,
@@ -11,7 +12,7 @@ import {
 } from "../../../policy-engine/src/index.ts";
 import type { PolicyAction } from "../../../core/src/index.ts";
 
-import type { CommandResult } from "./result.ts";
+import type { CommandResult } from "../lib/result.ts";
 
 function flag(args: string[], name: string): string | undefined {
   const i = args.indexOf(name);

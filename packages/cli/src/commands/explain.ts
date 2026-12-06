@@ -1,6 +1,6 @@
 import { ExplanationEngine } from "../../../explanation/src/index.ts";
-import { readWorkingTreeDiff } from "./working-diff.ts";
-import { ok, type CommandResult } from "./result.ts";
+import { readWorkingTreeDiff } from "../lib/working-diff.ts";
+import { ok, type CommandResult } from "../lib/result.ts";
 
 export function handleExplainCommand(options?: { diffUnified?: string; quiz?: boolean }): CommandResult {
   const engine = new ExplanationEngine();

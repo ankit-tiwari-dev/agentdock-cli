@@ -40,14 +40,14 @@ Compare with the table of verdicts and exit codes in that skill. `[ctrlplane hoo
 
 Check the stages in order. The first stage whose output is wrong holds the bug.
 
-| Stage                    | Code                                                                                  | How to check                                    |
-| ------------------------ | ------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| Payload read             | `packages/core/src/hook-payload.ts`, `packages/agent-adapters`                        | Log the normalized payload in a test            |
-| Daemon or in-process     | `packages/agent-adapters/src/hook-client.ts`, `packages/cli/src/commands/hook-cmd.ts` | Daemon running? Did it answer in time? CI mode? |
-| Rules                    | `packages/policy-engine` (`default-rules.ts`, `command-checks.ts`, `shell.ts`)        | `ctrlplane policies test --command "<cmd>"`     |
-| Hook output              | `packages/agent-adapters/src/hook-output.ts`                                          | Exit code and stdout against the skill's table  |
-| Storage                  | `packages/daemon/src/audit-record.ts`, `packages/storage/src/db.ts`, redaction        | The row read in step 2                          |
-| Context for next session | `packages/context/src/pack.ts`                                                        | `ctrlplane context` in the throwaway project    |
+| Stage                    | Code                                                                              | How to check                                    |
+| ------------------------ | --------------------------------------------------------------------------------- | ----------------------------------------------- |
+| Payload read             | `packages/core/src/hook-payload.ts`, `packages/agent-adapters`                    | Log the normalized payload in a test            |
+| Daemon or in-process     | `packages/agent-adapters/src/hook-client.ts`, `packages/cli/src/commands/hook.ts` | Daemon running? Did it answer in time? CI mode? |
+| Rules                    | `packages/policy-engine` (`default-rules.ts`, `command-checks.ts`, `shell.ts`)    | `ctrlplane policies test --command "<cmd>"`     |
+| Hook output              | `packages/agent-adapters/src/hook-output.ts`                                      | Exit code and stdout against the skill's table  |
+| Storage                  | `packages/daemon/src/audit-record.ts`, `packages/storage/src/db.ts`, redaction    | The row read in step 2                          |
+| Context for next session | `packages/context/src/pack.ts`                                                    | `ctrlplane context` in the throwaway project    |
 
 Grep `docs/PITFALLS.md` and `ISSUE.md` for the files in that stage before you go further.
 

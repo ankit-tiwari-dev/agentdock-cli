@@ -8,7 +8,7 @@ AgentDock sits between a coding agent and the developer's machine. The agent ask
 agent (Claude Code / Codex / OpenCode)
   │  runs the hook command with the tool call as JSON on stdin
   ▼
-ctrlplane hook <Event>              packages/cli/src/commands/hook-cmd.ts
+ctrlplane hook <Event>              packages/cli/src/commands/hook.ts
   │  normalizes the agent's payload  packages/agent-adapters
   ├─ daemon running? ── yes ──► daemon over a named pipe / Unix socket
   │                              packages/daemon (IPC server, one per project)

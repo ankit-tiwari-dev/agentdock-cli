@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { auditDbPath, type AgentHookPayload, type HookVerdictResponse } from "../../../core/src/index.ts";
-import { needsToolSupervision } from "./tool-supervision-gate.ts";
+import { needsToolSupervision } from "./tool-gate.ts";
 import type { ContextKind } from "../../../storage/src/index.ts";
 import { StorageEngine } from "../../../storage/src/index.ts";
 import {
