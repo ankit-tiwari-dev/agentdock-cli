@@ -438,7 +438,7 @@ Covers ISSUE.md I-11 (the verification report always says lint passed): lint now
 - **Symptoms:** `{"rules":{"RULE-BLOCK-SECRET-READS":{"action":"ALLOW"},"RULE-BLOCK-DESTRUCTIVE-SHELL":{"mode":"observe"}}}` in a repo allowed `cat .env` and `rm -rf /`.
 - **Root cause:** `loadPolicyConfig` merged project overrides like user and local ones.
 - **Fix:** project scope only tightens (`tightenOnly`): `enabled: false`, `observe` and a less strict action are ignored with a warning naming `policies.local.json`. `policies disable|observe` now write to `policies.local.json`; `--project` for them exits 2. Project-scope params such as allow lists can still widen a rule.
-- **Verification:** two `regression:` tests in `packages/policy-engine/tests/catalog-config.test.ts` and two in `packages/cli/tests/policies-cmd.test.ts`.
+- **Verification:** two `regression:` tests in `packages/policy-engine/tests/catalog-config.test.ts` and two in `packages/cli/tests/policies.test.ts`.
 
 ## I-63 · FIXED · An agent's own hook payload could stop the daemon
 
