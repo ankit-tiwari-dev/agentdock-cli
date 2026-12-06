@@ -4,8 +4,8 @@ import { StorageEngine } from "../../../storage/src/index.ts";
 import { parseUnifiedDiff } from "../../../git-analyzer/src/index.ts";
 import { existsSync } from "node:fs";
 
-import type { CommandResult } from "./result.ts";
-import { readWorkingTreeDiff } from "./working-diff.ts";
+import type { CommandResult } from "../lib/result.ts";
+import { readWorkingTreeDiff } from "../lib/working-diff.ts";
 import { auditDbPath } from "../../../core/src/index.ts";
 
 /** Exit code 0 only for PASSED; NEEDS_ATTENTION (including checks that did not run) and FAILED exit 1. */

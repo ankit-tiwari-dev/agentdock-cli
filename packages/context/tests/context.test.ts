@@ -7,7 +7,7 @@ import { auditDbPath, type AgentHookPayload, type AuditEvent } from "../../core/
 import { SpecManager } from "../../intent/src/index.ts";
 import { StorageEngine } from "../../storage/src/index.ts";
 import { PolicyEngine } from "../../policy-engine/src/index.ts";
-import { runHook } from "../../cli/src/commands/hook-cmd.ts";
+import { runHook } from "../../cli/src/commands/hook.ts";
 import {
   ContextRecorder,
   buildContextPack,

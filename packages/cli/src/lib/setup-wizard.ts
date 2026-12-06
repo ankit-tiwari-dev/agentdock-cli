@@ -9,7 +9,7 @@ import {
   type Provider,
   type SupervisorProfile,
 } from "../../../supervisor/src/index.ts";
-import type { SetupIO } from "../terminal-io.ts";
+import type { SetupIO } from "./terminal-io.ts";
 
 /** Suggestions only: any model name the backend accepts can be typed instead. */
 export const DEFAULT_MODELS: Readonly<Record<"claude-cli" | Provider, readonly string[]>> = {

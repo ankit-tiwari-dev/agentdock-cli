@@ -5,8 +5,8 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { runHook } from "../src/commands/hook-cmd.ts";
-import { handleStartDaemon, handleStatus, handleStopDaemon } from "../src/commands/daemon-cmd.ts";
+import { runHook } from "../src/commands/hook.ts";
+import { handleStartDaemon, handleStatus, handleStopDaemon } from "../src/commands/daemon.ts";
 import { handleInit } from "../src/commands/init.ts";
 import { isProcessAlive } from "../../daemon/src/lock.ts";
 import { removeDir } from "./remove-dir.ts";

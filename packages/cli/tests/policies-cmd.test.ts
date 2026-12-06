@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { handlePauseCommand, handlePoliciesCommand, handleResumeCommand } from "../src/commands/policies-cmd.ts";
+import { handlePauseCommand, handlePoliciesCommand, handleResumeCommand } from "../src/commands/policies.ts";
 
 function tempProject(): string {
   const dir = mkdtempSync(join(tmpdir(), "ctrlplane-cli-"));

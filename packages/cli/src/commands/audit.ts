@@ -1,7 +1,7 @@
 import { StorageEngine } from "../../../storage/src/index.ts";
 
 import { auditDbPath } from "../../../core/src/index.ts";
-import { failed, ok, type CommandResult } from "./result.ts";
+import { failed, ok, type CommandResult } from "../lib/result.ts";
 
 export function handleAuditCommand(subcommand: string, args: string[], projectPath = process.cwd()): CommandResult {
   const dbPath = auditDbPath(projectPath);

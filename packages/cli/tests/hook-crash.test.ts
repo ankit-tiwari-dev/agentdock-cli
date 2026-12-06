@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runHook } from "../src/commands/hook-cmd.ts";
-import { CRASH_HINT, CRASH_RULE_ID, recordCrashWhilePaused } from "../src/commands/hook-crash.ts";
+import { runHook } from "../src/commands/hook.ts";
+import { CRASH_HINT, CRASH_RULE_ID, recordCrashWhilePaused } from "../src/hook/crash.ts";
 import { activePause } from "../../core/src/index.ts";
 import { StorageEngine } from "../../storage/src/index.ts";
 

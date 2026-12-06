@@ -11,7 +11,7 @@ import {
   type DesignRule,
   type DesignViolation,
 } from "../../../policy-engine/src/index.ts";
-import type { CommandResult } from "./result.ts";
+import type { CommandResult } from "../lib/result.ts";
 
 const PROJECT_POLICY = ".ctrlplane/policies.json";
 const DECISIONS = "docs/DECISIONS.md";

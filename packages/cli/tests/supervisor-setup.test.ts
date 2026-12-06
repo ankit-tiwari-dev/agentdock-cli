@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PolicyEngine, isSupervisorOffSwitch } from "../../policy-engine/src/index.ts";
 import { SUPERVISOR_CALL_ENV, createNonce, readProfile } from "../../supervisor/src/index.ts";
-import { handleSupervisorCommand } from "../src/commands/supervisor-cmd.ts";
-import { runHook } from "../src/commands/hook-cmd.ts";
+import { handleSupervisorCommand } from "../src/commands/supervisor.ts";
+import { runHook } from "../src/commands/hook.ts";
 
 function home(): string {
   return mkdtempSync(join(tmpdir(), "ctrlplane-supervisor-cmd-"));

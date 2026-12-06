@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { handleCheckDesignCommand } from "../src/commands/check-design-cmd.ts";
+import { handleCheckDesignCommand } from "../src/commands/check-design.ts";
 
 const RULES = {
   version: 1,

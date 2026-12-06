@@ -22,9 +22,9 @@ import {
   type RefineMode,
   type SupervisorProfile,
 } from "../../../supervisor/src/index.ts";
-import { isInteractive, readToEnd, terminalIO, type SetupIO } from "../terminal-io.ts";
-import type { CommandResult } from "./result.ts";
-import { DEFAULT_MODELS, detectClaudeCli, runSetupWizard } from "./setup-wizard.ts";
+import { isInteractive, readToEnd, terminalIO, type SetupIO } from "../lib/terminal-io.ts";
+import type { CommandResult } from "../lib/result.ts";
+import { DEFAULT_MODELS, detectClaudeCli, runSetupWizard } from "../lib/setup-wizard.ts";
 
 const USAGE = [
   "Usage:",

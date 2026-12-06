@@ -1,3 +1,4 @@
+// The `ctrlplane start`, `stop`, `status` and `daemon-run` commands.
 import { spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -6,7 +7,7 @@ import { SupervisorDaemon } from "../../../daemon/src/index.ts";
 import { getRunningDaemonLock, isProcessAlive, type DaemonLock } from "../../../daemon/src/lock.ts";
 import { sendDaemonControl } from "../../../agent-adapters/src/hook-client.ts";
 import { ctrlplaneDir, daemonLockPath } from "../../../core/src/index.ts";
-import { failed, ok, type CommandResult } from "./result.ts";
+import { failed, ok, type CommandResult } from "../lib/result.ts";
 
 const BIN_PATH = fileURLToPath(new URL("../bin.ts", import.meta.url));
 

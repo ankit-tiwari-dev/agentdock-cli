@@ -15,7 +15,7 @@ Think the problem through and recommend one option. Write no code and edit no fi
 
 - `docs/ARCHITECTURE.md`: which package owns the area, and where its state lives.
 - Grep `docs/DECISIONS.md`, `docs/PITFALLS.md` and `ISSUE.md` for the area. Name any decision an option would supersede.
-- Trace the real path with file:line. For a tool call: `packages/cli/src/commands/hook-cmd.ts` → `packages/agent-adapters` → daemon or in-process rules → `packages/storage`.
+- Trace the real path with file:line. For a tool call: `packages/cli/src/commands/hook.ts` → `packages/agent-adapters` → daemon or in-process rules → `packages/storage`.
 - Find how the repo already does a similar job. Prefer reusing it.
 
 ## 3. Options

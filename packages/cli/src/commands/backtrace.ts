@@ -1,6 +1,6 @@
 import { readFileSync, existsSync, statSync } from "node:fs";
 import { findLocalClaudeTranscripts, parseClaudeTranscript } from "../../../agent-adapters/src/backtracer.ts";
-import type { CommandResult } from "./result.ts";
+import type { CommandResult } from "../lib/result.ts";
 
 type Session = ReturnType<typeof parseClaudeTranscript>;
 

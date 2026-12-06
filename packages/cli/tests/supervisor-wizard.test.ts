@@ -4,9 +4,9 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readCredential, readProfile, saveCredential, supervisorCredentialsPath } from "../../supervisor/src/index.ts";
-import { handleSupervisorCommand } from "../src/commands/supervisor-cmd.ts";
-import { detectClaudeCli } from "../src/commands/setup-wizard.ts";
-import type { SetupIO } from "../src/terminal-io.ts";
+import { handleSupervisorCommand } from "../src/commands/supervisor.ts";
+import { detectClaudeCli } from "../src/lib/setup-wizard.ts";
+import type { SetupIO } from "../src/lib/terminal-io.ts";
 
 // Built at run time so the repo holds no token-shaped literal for the secret scan to flag.
 const KEY = "sk-ant-" + "api03-" + "Wz4".repeat(20);
